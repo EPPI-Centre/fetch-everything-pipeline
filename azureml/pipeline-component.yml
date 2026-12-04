@@ -9,7 +9,7 @@ version: "8"
 inputs:
   dois:
     type: uri_file
-    description: Text file with one DOI per line, e.g. inbox/<batch-id>.txt.
+    description: Tab-separated file with an item ID and DOI as columns, e.g. inbox/<batch-id>.tsv.
   key_vault_url:
     type: string
     description: >-
