@@ -19,7 +19,8 @@ from fer.local.run import prepare_processor
 from loguru import logger
 from pydantic import BaseModel, ConfigDict, ValidationError
 
-from fetch_everything_pipeline.dois import prepare_dois
+from fetch_everything_pipeline.file_io import IdentifierDOIPair
+from fetch_everything_pipeline.identifiers import prepare_identifiers
 from fetch_everything_pipeline.models import PipelineResult, Status
 from fetch_everything_pipeline.settings import PipelineSettings
 
@@ -125,7 +126,7 @@ def enabled_providers(fetcher: FullTextBatchFetcher) -> list[ExternalAPI]:
 
 
 async def fetch_fulltexts(
-    dois: list[str],
+    identifiers: list[IdentifierDOIPair],
     output_dir: Path,
     fetcher: FullTextBatchFetcher,
     chunk_size: int = DEFAULT_CHUNK_SIZE,
@@ -133,14 +134,15 @@ async def fetch_fulltexts(
     """
     Fetch full-text PDFs for a list of DOIs.
 
-    Inputs are validated and deduplicated with `prepare_dois`, then fetched in
+    Inputs are validated and deduplicated with `prepare_identifiers`, then fetched in
     chunks of unique DOIs.
 
     A known FER error in a chunk marks every input in that chunk as `error`
     without affecting other chunks.
 
     Args:
-        dois (list[str]): The input DOIs in the order they were supplied.
+        identifiers (list[IdentifierDOIPair]): The input identifiers in the order
+            they were supplied.
         output_dir (Path): Directory for the fetched files. Created if missing and
             must be empty, so that files from an earlier run can't be reported
             as fetched. Each call needs a directory to itself: concurrent
@@ -162,7 +164,7 @@ async def fetch_fulltexts(
         raise ValueError(error_message)
     prepare_output_dir(output_dir)
 
-    prepared = prepare_dois(dois)
+    prepared = prepare_identifiers(identifiers)
     results = list(prepared.invalid)
     studies = prepared.studies.studies
 
@@ -174,7 +176,8 @@ async def fetch_fulltexts(
             results.extend(
                 PipelineResult(
                     index=index,
-                    input_doi=dois[index],
+                    input_id=identifiers[index].item_id,
+                    input_doi=identifiers[index].doi,
                     normalised_doi=study.doi.identifier,
                     **outcome.model_dump(),
                 )

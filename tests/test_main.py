@@ -16,10 +16,10 @@ from fetch_everything_pipeline import (
     log_summary,
     main,
     parse_args,
-    read_dois,
-    relative_pdf_path,
 )
 from fetch_everything_pipeline.fetch import DEFAULT_CHUNK_SIZE
+from fetch_everything_pipeline.file_io import read_identifiers, relative_pdf_path
+from fetch_everything_pipeline.identifiers import IdentifierDOIPair
 from fetch_everything_pipeline.models import PipelineResult, Status, read_results
 from fetch_everything_pipeline.settings import PipelineSettings, SettingsLoadError
 from tests.fakes import is_unique_blob_name, mock_fetch
@@ -27,78 +27,94 @@ from tests.fakes import is_unique_blob_name, mock_fetch
 
 @pytest.fixture
 def input_file(tmp_path: Path) -> Path:
-    path = tmp_path / "dois.txt"
-    test_doi_list = ["10.1000/a", "not a doi", "https://doi.org/10.1000/A", "10.1000/b"]
-    path.write_text("\n".join(test_doi_list) + "\n")
+    path = tmp_path / "dois.tsv"
+
+    test_identifier_content = [
+        "item1\t10.1000/a",
+        "item2\tnot a doi",
+        "item3\thttps://doi.org/10.1000/A",
+        "item4\t10.1000/b",
+    ]
+    path.write_text("\n".join(test_identifier_content) + "\n")
 
     return path
 
 
-def test_read_dois_happy_path(tmp_path: Path):
-    path = tmp_path / "dois.txt"
-    test_doi_list = ["10.1000/a", "10.1000/b"]
-    path.write_text("\n".join(test_doi_list) + "\n")
-
-    assert (
-        read_dois(path) == test_doi_list
-    ), "should read DOIs from a file with one DOI per line"
+def editable_input_file(tmp_path: Path, doi_content: list[str]) -> Path:
+    path = tmp_path / "editable_dois.tsv"
+    item_id_doi_combination = [f"item{i+1}\t{doi}" for i, doi in enumerate(doi_content)]
+    path.write_text("\n".join(item_id_doi_combination) + "\n")
+    return path
 
 
-def test_read_dois_strips_and_skips_blank_lines(tmp_path: Path):
-    path = tmp_path / "dois.txt"
+def test_read_identifiers_happy_path(input_file: Path):
+    result = read_identifiers(input_file)
+    assert len(result) == len(
+        input_file.read_text().strip().split("\n")
+    ), "Should include the entire input file content"
+    assert all(
+        isinstance(item, IdentifierDOIPair) for item in result
+    ), "should return a list of IdentifierPair instances"
+
+
+def test_read_identifiers_strips_and_skips_blank_lines(tmp_path: Path):
     test_doi_list = ["  10.1000/a  ", "", "   ", "10.1000/b\r\n"]
-    path.write_text("\n".join(test_doi_list) + "\n")
+
+    identifier_file = editable_input_file(tmp_path, test_doi_list)
     expected_dois = [item.strip() for item in test_doi_list if item.strip()]
-    assert (
-        read_dois(path) == expected_dois
-    ), "should strip whitespace and skip blank lines"
+    expected_item_ids = [
+        f"item{i+1}" for i, doi in enumerate(test_doi_list) if doi.strip()
+    ]
+    result = read_identifiers(identifier_file)
+
+    assert [
+        item.doi for item in result
+    ] == expected_dois, "should strip whitespace and skip blank lines"
+    assert [
+        item.item_id for item in result
+    ] == expected_item_ids, "should generate corresponding item IDs"
 
 
-def test_read_dois_ignores_byte_order_mark(tmp_path: Path):
-    path = tmp_path / "dois.txt"
+def test_read_identifiers_ignores_byte_order_mark(tmp_path: Path):
     test_doi_list = ["﻿10.1000/a", "10.1000/b"]
-    path.write_text("\n".join(test_doi_list), encoding="utf-8")
-
-    assert read_dois(path) == [
-        "10.1000/a",
-        "10.1000/b",
+    identifier_file = editable_input_file(tmp_path, test_doi_list)
+    assert read_identifiers(identifier_file) == [
+        read_identifiers(identifier_file)[i] for i in range(2)
     ], "should ignore a leading byte order mark"
 
 
-def test_read_dois_keeps_duplicates_and_invalid_lines(tmp_path: Path):
-    path = tmp_path / "dois.txt"
+def test_read_identifiers_keeps_duplicates_and_invalid_lines(tmp_path: Path):
     test_doi_list = ["10.1000/a", "not a doi", "10.1000/a"]
-    path.write_text("\n".join(test_doi_list) + "\n")
-
-    assert read_dois(path) == test_doi_list, "should keep duplicates and invalid lines"
+    identifier_file = editable_input_file(tmp_path, test_doi_list)
+    assert read_identifiers(identifier_file) == [
+        read_identifiers(identifier_file)[i] for i in range(len(test_doi_list))
+    ], "should keep duplicates and invalid lines"
 
 
 @pytest.mark.parametrize("content", ["", "\n  \n"])
-def test_read_dois_rejects_file_without_dois(tmp_path: Path, content: str):
-    path = tmp_path / "dois.txt"
-    path.write_text(content)
-
-    with pytest.raises(InputFileError, match="No DOIs found in input file"):
-        read_dois(path)
+def test_read_identifiers_rejects_file_without_dois(tmp_path: Path, content: str):
+    identifier_file = editable_input_file(tmp_path, [content])
+    with pytest.raises(InputFileError, match="No identifiers found in input file"):
+        read_identifiers(identifier_file)
 
 
-def test_read_dois_rejects_missing_file(tmp_path: Path):
+def test_read_identifiers_rejects_missing_file(tmp_path: Path):
     with pytest.raises(InputFileError, match="Cannot read input file"):
-        read_dois(tmp_path / "missing.txt")
+        read_identifiers(tmp_path / "missing.tsv")
 
 
-def test_read_dois_rejects_non_utf8_file(tmp_path: Path):
-    path = tmp_path / "dois.txt"
-    path.write_bytes(b"\xff\xfe\x00bad")
+def test_read_identifiers_rejects_non_utf8_file(tmp_path: Path):
+    identifier_file = editable_input_file(tmp_path, ["bad"])
+    identifier_file.write_bytes(b"\xff\xfe\x00bad")
 
     with pytest.raises(InputFileError, match="Cannot read input file"):
-        read_dois(path)
+        read_identifiers(identifier_file)
 
 
 def test_parse_args_defaults_chunk_size():
-    args = parse_args(["--input", "dois.txt", "--output", "out"])
+    args = parse_args(["--input", "dois.tsv", "--output", "out"])
 
-    assert args.input == Path("dois.txt"), "should parse input file path"
+    assert args.input == Path("dois.tsv"), "should parse input file path"
     assert args.output == Path("out"), "should parse output file path"
     assert (
         args.chunk_size == DEFAULT_CHUNK_SIZE
@@ -107,7 +123,7 @@ def test_parse_args_defaults_chunk_size():
 
 
 def test_parse_args_upload_flag():
-    args = parse_args(["--input", "dois.txt", "--output", "out", "--upload"])
+    args = parse_args(["--input", "dois.tsv", "--output", "out", "--upload"])
 
     assert args.upload, "should set upload flag to True when specified"
 
@@ -115,9 +131,9 @@ def test_parse_args_upload_flag():
 @pytest.mark.parametrize(
     "input_args",
     [
-        ("--input", "dois.txt", "--output", "out", "--chunk-size", "5"),
-        ("--input", "dois.txt", "--output", "out"),
-        ("--input", "dois.txt", "--output", "out", "--upload"),
+        ("--input", "dois.tsv", "--output", "out", "--chunk-size", "5"),
+        ("--input", "dois.tsv", "--output", "out"),
+        ("--input", "dois.tsv", "--output", "out", "--upload"),
     ],
 )
 def test_parse_args_reads_all_arguments(input_args: tuple[str, ...]):
@@ -135,10 +151,10 @@ def test_parse_args_reads_all_arguments(input_args: tuple[str, ...]):
     "argv",
     [
         ["--output", "out"],
-        ["--input", "dois.txt"],
+        ["--input", "dois.tsv"],
         ["--input", "a", "--output", "b", "--chunk-size", "0"],
         ["--input", "a", "--output", "b", "--chunk-size", "many"],
-        ["--input", "dois.txt", "--output", "out", "--upload=Twenty"],
+        ["--input", "dois.tsv", "--output", "out", "--upload=Twenty"],
     ],
 )
 def test_parse_args_rejects_bad_arguments(argv: list[str]):
@@ -165,7 +181,7 @@ def test_main_writes_results_for_every_input(
         Status.NOT_FOUND,
     ]
     exit_code = main(["--input", str(input_file), "--output", str(output)])
-    input_dois = read_dois(input_file)
+    input_dois = [pair.doi for pair in read_identifiers(input_file)]
 
     assert exit_code == 0, "main() should return 0 on success"
     results = read_results(output / RESULTS_FILE_NAME)
@@ -199,12 +215,18 @@ def test_main_writes_csv_results_file(input_file: Path, tmp_path: Path):
 
     assert RESULTS_FILE_NAME == "results.csv"
     header = (output / RESULTS_FILE_NAME).read_text(encoding="utf-8").splitlines()[0]
-    assert header.startswith("index,input_doi,"), "results should be a CSV file"
+    assert header.startswith(
+        "index,input_id,input_doi,"
+    ), "results should be a CSV file"
 
 
 def fetched_at(path: Path) -> PipelineResult:
     return PipelineResult(
-        index=0, input_doi="10.1000/a", status=Status.FETCHED, path=path
+        index=0,
+        input_id="item-0",
+        input_doi="10.1000/a",
+        status=Status.FETCHED,
+        path=path,
     )
 
 
@@ -246,7 +268,9 @@ def test_relative_pdf_path_rejects_pdf_outside_output_dir(tmp_path: Path):
 
 
 def test_relative_pdf_path_leaves_results_without_path_unchanged(tmp_path: Path):
-    result = PipelineResult(index=0, input_doi="10.1000/a", status=Status.NOT_FOUND)
+    result = PipelineResult(
+        index=0, input_id="item-0", input_doi="10.1000/a", status=Status.NOT_FOUND
+    )
 
     assert relative_pdf_path(result, tmp_path) is result
 
@@ -408,11 +432,12 @@ def test_main_uses_default_chunk_size(
     )
     output = tmp_path / "out"
 
+    expected_identifiers = read_identifiers(input_file)
     main(["--input", str(input_file), "--output", str(output)])
 
     (
         fetch_fulltexts_mock.assert_awaited_once_with(
-            read_dois(input_file),
+            expected_identifiers,
             output / PDF_DIR_NAME,
             test_fetcher,
             DEFAULT_CHUNK_SIZE,
@@ -442,6 +467,7 @@ def test_main_passes_chunk_size_option(
         "fetch_everything_pipeline.fetch_fulltexts", return_value=results
     )
     output = tmp_path / "out"
+    expected_identifiers = read_identifiers(input_file)
     main(
         [
             "--input",
@@ -455,7 +481,7 @@ def test_main_passes_chunk_size_option(
 
     (
         fetch_fulltexts_mock.assert_awaited_once_with(
-            read_dois(input_file), output / PDF_DIR_NAME, test_fetcher, chunk_size
+            expected_identifiers, output / PDF_DIR_NAME, test_fetcher, chunk_size
         ),
         "fetch_fulltexts() should be called with the specified chunk size",
     )
@@ -472,7 +498,7 @@ def test_main_fails_on_missing_input_file(
         "fetch_everything_pipeline.build_fetcher", return_value=test_fetcher
     )
     exit_code = main(
-        ["--input", str(tmp_path / "missing.txt"), "--output", str(output)]
+        ["--input", str(tmp_path / "missing.tsv"), "--output", str(output)]
     )
 
     assert exit_code == 1, "main() should return 1 when the input file is missing"

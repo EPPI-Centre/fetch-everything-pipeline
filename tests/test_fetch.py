@@ -24,6 +24,7 @@ from fetch_everything_pipeline.fetch import (
     fetch_fulltexts,
     prepare_output_dir,
 )
+from fetch_everything_pipeline.identifiers import IdentifierDOIPair
 from fetch_everything_pipeline.models import Status
 from fetch_everything_pipeline.settings import PipelineSettings
 from tests.fakes import mock_fetch
@@ -51,18 +52,18 @@ async def test_fetch_fulltexts_one_result_per_input_in_input_order(
     test_fetcher.get_many_fulltext_pdfs_cycling_apis.side_effect = mock_fetch(
         {"10.1000/a": "OPENALEX", "10.1000/c": "UNPAYWALL"}
     )
-    dois = [
-        "10.1000/a",
-        "not a doi",
-        "10.1000/b",
-        "https://doi.org/10.1000/A",
-        "10.1000/c",
+    identifiers = [
+        IdentifierDOIPair(item_id="item-0", doi="10.1000/a"),
+        IdentifierDOIPair(item_id="item-1", doi="not a doi"),
+        IdentifierDOIPair(item_id="item-2", doi="10.1000/b"),
+        IdentifierDOIPair(item_id="item-3", doi="https://doi.org/10.1000/A"),
+        IdentifierDOIPair(item_id="item-4", doi="10.1000/c"),
     ]
 
-    results = await fetch_fulltexts(dois, output_dir, test_fetcher)
+    results = await fetch_fulltexts(identifiers, output_dir, test_fetcher)
 
     assert [r.index for r in results] == [0, 1, 2, 3, 4]
-    assert [r.input_doi for r in results] == dois
+    assert [r.input_doi for r in results] == [i.doi for i in identifiers]
     assert [r.status for r in results] == [
         Status.FETCHED,
         Status.INVALID_DOI,
@@ -87,7 +88,9 @@ async def test_fetch_fulltexts_source_passed_through_from_fer(
         {"10.1000/a": source.name}
     )
 
-    [result] = await fetch_fulltexts(["10.1000/a"], output_dir, test_fetcher)
+    [result] = await fetch_fulltexts(
+        [IdentifierDOIPair(item_id="item-0", doi="10.1000/a")], output_dir, test_fetcher
+    )
 
     assert result.status is Status.FETCHED
     assert result.source is source
@@ -103,13 +106,18 @@ async def test_fetch_fulltexts_duplicates_fetched_once_and_share_result(
     )
 
     first, second = await fetch_fulltexts(
-        ["10.1000/a", "doi:10.1000/A"], output_dir, test_fetcher
+        [
+            IdentifierDOIPair(item_id="item-0", doi="10.1000/a"),
+            IdentifierDOIPair(item_id="item-1", doi="doi:10.1000/A"),
+        ],
+        output_dir,
+        test_fetcher,
     )
 
     assert chunks_passed(test_fetcher) == [["10.1000/a"]]
-    assert first.model_dump(exclude={"index", "input_doi"}) == second.model_dump(
-        exclude={"index", "input_doi"}
-    )
+    assert first.model_dump(
+        exclude={"index", "input_id", "input_doi"}
+    ) == second.model_dump(exclude={"index", "input_id", "input_doi"})
 
 
 @pytest.mark.parametrize(
@@ -129,10 +137,13 @@ async def test_fetch_fulltexts_failing_chunk_does_not_affect_other_chunks(
         fail_on=frozenset({"10.1000/b"}),
         error_type=error_type,
     )
+    identifiers = [
+        IdentifierDOIPair(item_id="item-0", doi="10.1000/a"),
+        IdentifierDOIPair(item_id="item-1", doi="10.1000/b"),
+        IdentifierDOIPair(item_id="item-2", doi="10.1000/c"),
+    ]
 
-    results = await fetch_fulltexts(
-        ["10.1000/a", "10.1000/b", "10.1000/c"], output_dir, test_fetcher, chunk_size=1
-    )
+    results = await fetch_fulltexts(identifiers, output_dir, test_fetcher, chunk_size=1)
 
     assert [r.status for r in results] == [Status.FETCHED, Status.ERROR, Status.FETCHED]
     assert results[1].error is not None
@@ -148,7 +159,11 @@ async def test_fetch_fulltexts_unexpected_exception_propagates(
     )
 
     with pytest.raises(RuntimeError, match="Error on 10.1000/a"):
-        await fetch_fulltexts(["10.1000/a"], output_dir, test_fetcher)
+        await fetch_fulltexts(
+            [IdentifierDOIPair(item_id="item-0", doi="10.1000/a")],
+            output_dir,
+            test_fetcher,
+        )
 
 
 async def test_fetch_fulltexts_failing_chunk_marks_every_input_in_it(
@@ -157,10 +172,12 @@ async def test_fetch_fulltexts_failing_chunk_marks_every_input_in_it(
     test_fetcher.get_many_fulltext_pdfs_cycling_apis.side_effect = mock_fetch(
         {}, fail_on=frozenset({"10.1000/b"})
     )
-
-    results = await fetch_fulltexts(
-        ["10.1000/a", "10.1000/b", "10.1000/a"], output_dir, test_fetcher, chunk_size=2
-    )
+    identifiers = [
+        IdentifierDOIPair(item_id="item-0", doi="10.1000/a"),
+        IdentifierDOIPair(item_id="item-1", doi="10.1000/b"),
+        IdentifierDOIPair(item_id="item-2", doi="10.1000/a"),
+    ]
+    results = await fetch_fulltexts(identifiers, output_dir, test_fetcher, chunk_size=2)
 
     assert [r.status for r in results] == [Status.ERROR] * 3
 
@@ -168,20 +185,20 @@ async def test_fetch_fulltexts_failing_chunk_marks_every_input_in_it(
 async def test_fetch_fulltexts_chunks_unique_dois(
     test_fetcher: FullTextBatchFetcher, output_dir: Path
 ):
-    dois = [
-        "10.1000/0",
-        "not a doi",
-        "https://doi.org/10.1000/0",
-        "10.1000/1",
-        "10.1000/2",
-        "doi:10.1000/1",
-        "",
-        "10.1000/3",
-        "10.1000/A",
-        "10.1000/a",
+    identifiers = [
+        IdentifierDOIPair(item_id="item-0", doi="10.1000/0"),
+        IdentifierDOIPair(item_id="item-1", doi="not a doi"),
+        IdentifierDOIPair(item_id="item-2", doi="https://doi.org/10.1000/0"),
+        IdentifierDOIPair(item_id="item-3", doi="10.1000/1"),
+        IdentifierDOIPair(item_id="item-4", doi="10.1000/2"),
+        IdentifierDOIPair(item_id="item-5", doi="doi:10.1000/1"),
+        IdentifierDOIPair(item_id="item-6", doi=""),
+        IdentifierDOIPair(item_id="item-7", doi="10.1000/3"),
+        IdentifierDOIPair(item_id="item-8", doi="10.1000/A"),
+        IdentifierDOIPair(item_id="item-9", doi="10.1000/a"),
     ]
 
-    await fetch_fulltexts(dois, output_dir, test_fetcher, chunk_size=2)
+    await fetch_fulltexts(identifiers, output_dir, test_fetcher, chunk_size=2)
 
     assert chunks_passed(test_fetcher) == [
         ["10.1000/0", "10.1000/1"],
@@ -198,7 +215,9 @@ async def test_fetch_fulltexts_unexpected_source_is_error(
         {"10.1000/a": "Fetch Everything Robot (FER)"}
     )
 
-    [result] = await fetch_fulltexts(["10.1000/a"], output_dir, test_fetcher)
+    [result] = await fetch_fulltexts(
+        [IdentifierDOIPair(item_id="item-0", doi="10.1000/a")], output_dir, test_fetcher
+    )
 
     assert result.status is Status.ERROR
     assert result.source is None
@@ -211,7 +230,9 @@ async def test_fetch_fulltexts_missing_fer_result_is_error(
     test_fetcher.get_many_fulltext_pdfs_cycling_apis.side_effect = None
     test_fetcher.get_many_fulltext_pdfs_cycling_apis.return_value = []
 
-    [result] = await fetch_fulltexts(["10.1000/a"], output_dir, test_fetcher)
+    [result] = await fetch_fulltexts(
+        [IdentifierDOIPair(item_id="item-0", doi="10.1000/a")], output_dir, test_fetcher
+    )
 
     assert result.status is Status.ERROR
     assert result.error == "FER returned no result"
@@ -220,7 +241,14 @@ async def test_fetch_fulltexts_missing_fer_result_is_error(
 async def test_fetch_fulltexts_all_invalid_skips_fetcher(
     test_fetcher: FullTextBatchFetcher, output_dir: Path
 ):
-    results = await fetch_fulltexts(["bad", ""], output_dir, test_fetcher)
+    results = await fetch_fulltexts(
+        [
+            IdentifierDOIPair(item_id="item-0", doi="bad"),
+            IdentifierDOIPair(item_id="item-1", doi=""),
+        ],
+        output_dir,
+        test_fetcher,
+    )
 
     assert [r.status for r in results] == [Status.INVALID_DOI] * 2
     test_fetcher.get_many_fulltext_pdfs_cycling_apis.assert_not_called()
@@ -238,7 +266,9 @@ async def test_fetch_fulltexts_creates_missing_output_dir(
 ):
     output_dir = tmp_path / "new" / "pdfs"
 
-    await fetch_fulltexts(["10.1000/a"], output_dir, test_fetcher)
+    await fetch_fulltexts(
+        [IdentifierDOIPair(item_id="item-0", doi="10.1000/a")], output_dir, test_fetcher
+    )
 
     assert output_dir.is_dir()
 
@@ -250,7 +280,11 @@ async def test_fetch_fulltexts_rejects_non_empty_output_dir(
     (output_dir / "stale.pdf").write_bytes(b"%PDF")
 
     with pytest.raises(OutputDirectoryError):
-        await fetch_fulltexts(["10.1000/a"], output_dir, test_fetcher)
+        await fetch_fulltexts(
+            [IdentifierDOIPair(item_id="item-0", doi="10.1000/a")],
+            output_dir,
+            test_fetcher,
+        )
     test_fetcher.get_many_fulltext_pdfs_cycling_apis.assert_not_called()
 
 
@@ -261,7 +295,11 @@ async def test_fetch_fulltexts_rejects_output_path_that_is_a_file(
     output_dir.write_text("not a directory")
 
     with pytest.raises(OutputDirectoryError):
-        await fetch_fulltexts(["10.1000/a"], output_dir, test_fetcher)
+        await fetch_fulltexts(
+            [IdentifierDOIPair(item_id="item-0", doi="10.1000/a")],
+            output_dir,
+            test_fetcher,
+        )
 
 
 @pytest.mark.parametrize("chunk_size", [0, -1])
@@ -270,7 +308,10 @@ async def test_fetch_fulltexts_rejects_invalid_chunk_size(
 ):
     with pytest.raises(ValueError, match="chunk_size"):
         await fetch_fulltexts(
-            ["10.1000/a"], output_dir, test_fetcher, chunk_size=chunk_size
+            [IdentifierDOIPair(item_id="item-0", doi="10.1000/a")],
+            output_dir,
+            test_fetcher,
+            chunk_size=chunk_size,
         )
 
 
@@ -291,7 +332,7 @@ async def test_fetch_chunk_handles_failed_providers(
     expected: Status,
     caplog: pytest.LogCaptureFixture,
 ):
-    test_dois = ["10.1000/abc"]
+    test_identifiers = [IdentifierDOIPair(item_id="item-0", doi="10.1000/abc")]
     fetcher = build_fetcher(test_settings)
 
     for api_name in fetcher.all_api_configs["fulltext"]:
@@ -302,7 +343,7 @@ async def test_fetch_chunk_handles_failed_providers(
             return_value=[],
         )
     with caplog.at_level("WARNING"):
-        [result] = await fetch_fulltexts(test_dois, output_dir, fetcher)
+        [result] = await fetch_fulltexts(test_identifiers, output_dir, fetcher)
 
     assert result.status == expected
     if expected == Status.ERROR:
@@ -341,8 +382,14 @@ async def test_concurrent_runs_on_shared_fetcher_record_own_failures(
         )
 
     [failing], [not_found] = await asyncio.gather(
-        fetch_fulltexts(["10.1000/a"], failing_dir, fetcher),
-        fetch_fulltexts(["10.1000/b"], not_found_dir, fetcher),
+        fetch_fulltexts(
+            [IdentifierDOIPair(item_id="item-0", doi="10.1000/a")], failing_dir, fetcher
+        ),
+        fetch_fulltexts(
+            [IdentifierDOIPair(item_id="item-0", doi="10.1000/b")],
+            not_found_dir,
+            fetcher,
+        ),
     )
 
     assert failing.status == Status.ERROR
