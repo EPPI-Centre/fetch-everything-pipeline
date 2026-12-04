@@ -5,7 +5,7 @@
 inputs:
   dois:
     type: uri_file
-    path: azureml://datastores/eppi_fetch_everything_datastore/paths/UI/2026-11-19_215819_UTC/test_dois.txt
+    path: azureml://datastores/eppi_fetch_everything_datastore/paths/UI/2026-11-19_215819_UTC/test_dois.tsv
 outputs:
   results:
     type: uri_folder
