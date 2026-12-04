@@ -18,8 +18,11 @@ from fetch_everything_pipeline import (
     parse_args,
 )
 from fetch_everything_pipeline.fetch import DEFAULT_CHUNK_SIZE
-from fetch_everything_pipeline.file_io import read_identifiers, relative_pdf_path
-from fetch_everything_pipeline.identifiers import IdentifierDOIPair
+from fetch_everything_pipeline.file_io import (
+    IdentifierDOIPair,
+    read_identifiers,
+    relative_pdf_path,
+)
 from fetch_everything_pipeline.models import PipelineResult, Status, read_results
 from fetch_everything_pipeline.settings import PipelineSettings, SettingsLoadError
 from tests.fakes import is_unique_blob_name, mock_fetch

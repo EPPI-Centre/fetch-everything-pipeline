@@ -3,8 +3,8 @@
 import pytest
 from fer.local.run import generate_study_collection_from_dois
 
+from fetch_everything_pipeline.file_io import IdentifierDOIPair
 from fetch_everything_pipeline.identifiers import (
-    IdentifierDOIPair,
     PreparedIdentifiers,
     prepare_identifiers,
 )

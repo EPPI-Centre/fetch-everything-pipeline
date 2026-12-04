@@ -132,10 +132,10 @@ async def fetch_fulltexts(
     chunk_size: int = DEFAULT_CHUNK_SIZE,
 ) -> list[PipelineResult]:
     """
-    Fetch full-text PDFs for a list of DOIs.
+    Fetch full-text PDFs for a list of item ID and DOI pairs.
 
-    Inputs are validated and deduplicated with `prepare_identifiers`, then fetched in
-    chunks of unique DOIs.
+    DOIs are validated and deduplicated with `prepare_identifiers`, then fetched in
+    chunks of unique DOIs. Each result keeps the item ID of its input.
 
     A known FER error in a chunk marks every input in that chunk as `error`
     without affecting other chunks.
