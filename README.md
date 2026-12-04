@@ -6,13 +6,13 @@ A deployable pipeline to target Azure ML, based on fetching logic from the fetch
 
 ```bash
 uv sync
-uv run fetch-pipeline --input dois.txt --output out/
+uv run fetch-pipeline --input dois.tsv --output out/
 ```
 
 Add `--upload` to send fetched PDFs to Azure Blob Storage:
 
 ```bash
-uv run fetch-pipeline --input dois.txt --output out/ --upload
+uv run fetch-pipeline --input dois.tsv --output out/ --upload
 ```
 
 - `--input`: a text file with one DOI per line. URL and `doi:` prefixes are accepted; blank lines are skipped.
@@ -52,8 +52,8 @@ To check a real run, pass the settings and mount an input file and an output dir
 
 ```bash
 docker run --rm --env-file .env \
-  -v "$PWD/dois.txt:/data/dois.txt:ro" -v "$PWD/out:/data/out" \
-  fetch-everything-pipeline fetch-pipeline --input /data/dois.txt --output /data/out
+  -v "$PWD/dois.tsv:/data/dois.tsv:ro" -v "$PWD/out:/data/out" \
+  fetch-everything-pipeline fetch-pipeline --input /data/dois.tsv --output /data/out
 ```
 
 The container runs as root so it can write to the mounted output directory. This will be updated to run as a non-root user in the very near future.

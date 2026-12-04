@@ -42,6 +42,7 @@ class PipelineResult(BaseModel):
 
     Attributes:
         index: Position of the input in the input list.
+        input_id: The item ID exactly as supplied.
         input_doi: The DOI string exactly as supplied.
         normalised_doi: The normalised DOI, or None if the input was invalid.
         status: Outcome of processing this input.
@@ -56,6 +57,7 @@ class PipelineResult(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     index: int = Field(ge=0)
+    input_id: str
     input_doi: str
     normalised_doi: str | None = None
     status: Status

@@ -47,6 +47,7 @@ def test_serialised_shape(tmp_path: Path, results: list[PipelineResult]):
         first, second = csv.DictReader(f)
     assert first == {
         "index": "0",
+        "input_id": "item-0",
         "input_doi": "https://doi.org/10.1000/ABC",
         "normalised_doi": "10.1000/abc",
         "status": Status.FETCHED.value,
@@ -57,6 +58,7 @@ def test_serialised_shape(tmp_path: Path, results: list[PipelineResult]):
     }
     assert second == {
         "index": "1",
+        "input_id": "item-1",
         "input_doi": "not a doi",
         "normalised_doi": "",
         "status": Status.INVALID_DOI.value,
@@ -78,6 +80,7 @@ def test_serialised_shape(tmp_path: Path, results: list[PipelineResult]):
 def test_round_trip_csv_handles_special_characters(tmp_path: Path, error: str):
     result = PipelineResult(
         index=0,
+        input_id="item-0",
         input_doi="10.1000/a,b",
         normalised_doi="10.1000/a,b",
         status=Status.ERROR,
@@ -89,7 +92,9 @@ def test_round_trip_csv_handles_special_characters(tmp_path: Path, error: str):
 
 
 def test_round_trip_keeps_empty_input_doi(tmp_path: Path):
-    result = PipelineResult(index=0, input_doi="", status=Status.INVALID_DOI)
+    result = PipelineResult(
+        index=0, input_id="item-0", input_doi="", status=Status.INVALID_DOI
+    )
     path = tmp_path / "results.csv"
     write_results([result], path)
     [read_back] = read_results(path)
@@ -191,13 +196,17 @@ def test_status_values():
 
 def test_rejects_unknown_status():
     with pytest.raises(ValidationError):
-        PipelineResult(index=0, input_doi="10.1/x", status="lost")
+        PipelineResult(index=0, input_id="item-0", input_doi="10.1/x", status="lost")
 
 
 @pytest.mark.parametrize("source", list(ExternalAPI))
 def test_accepts_every_external_api_source(source: ExternalAPI):
     result = PipelineResult(
-        index=0, input_doi="10.1/x", status=Status.FETCHED, source=source.value
+        index=0,
+        input_id="item-0",
+        input_doi="10.1/x",
+        status=Status.FETCHED,
+        source=source.value,
     )
     assert result.source is source
 
@@ -213,6 +222,7 @@ def test_rejects_source_outside_external_api():
     with pytest.raises(ValidationError):
         PipelineResult(
             index=0,
+            input_id="item-0",
             input_doi="10.1/x",
             status=Status.FETCHED,
             source="fetch-everything-robot",
@@ -221,7 +231,9 @@ def test_rejects_source_outside_external_api():
 
 def test_rejects_negative_index():
     with pytest.raises(ValidationError):
-        PipelineResult(index=-1, input_doi="10.1/x", status=Status.NOT_FOUND)
+        PipelineResult(
+            index=-1, input_id="item-0", input_doi="10.1/x", status=Status.NOT_FOUND
+        )
 
 
 def test_results_are_immutable(results):

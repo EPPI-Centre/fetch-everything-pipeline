@@ -18,6 +18,12 @@ from fetch_everything_pipeline.fetch import (
     fetch_fulltexts,
     prepare_output_dir,
 )
+from fetch_everything_pipeline.file_io import (
+    InputFileError,
+    PDFPathError,
+    read_identifiers,
+    relative_pdf_path,
+)
 from fetch_everything_pipeline.models import (
     PipelineResult,
     ResultsProcessingError,
@@ -37,14 +43,6 @@ PDF_DIR_NAME = "pdfs"
 RESULTS_FILE_NAME = "results.csv"
 
 
-class InputFileError(Exception):
-    """Raised when the input file cannot be read or holds no DOIs."""
-
-
-class PDFPathError(Exception):
-    """Raised when a fetched PDF is not inside the output directory."""
-
-
 MAIN_ERRORS: tuple[type[Exception], ...] = (
     InputFileError,
     PDFPathError,
@@ -56,68 +54,6 @@ MAIN_ERRORS: tuple[type[Exception], ...] = (
     UploadConfigurationError,
     ResultsManifestUploadError,
 )
-
-
-def read_dois(path: Path) -> list[str]:
-    """
-    Read DOIs from a text file with one DOI per line.
-
-    Surrounding whitespace is removed and blank lines are skipped.
-    A leading byte order mark is ignored if present (for Windows users).
-
-    Args:
-        path (Path): Path of the input file.
-
-    Returns:
-        list[str]: The DOIs in the order presented in the file.
-            Duplicates and invalid lines (non-null) are preserved.
-
-    Raises:
-        InputFileError: If the file can't be read or holds no DOIs.
-
-    """
-    try:
-        lines = path.read_text(encoding="utf-8-sig").splitlines()
-    except (OSError, UnicodeDecodeError) as read_error:
-        error_message = f"Cannot read input file {path}: {read_error}"
-        raise InputFileError(error_message) from read_error
-    dois = [line.strip() for line in lines if line.strip()]
-    if not dois:
-        error_message = f"No DOIs found in input file {path}"
-        raise InputFileError(error_message)
-    return dois
-
-
-def relative_pdf_path(result: PipelineResult, output_dir: Path) -> PipelineResult:
-    """
-    Make a result's PDF path relative to the output directory.
-
-    A relative `output_dir` and an absolute PDF path compare correctly.
-
-    Args:
-        result (PipelineResult): A result whose path, if any, is inside
-            `output_dir`.
-        output_dir (Path): The output directory the path is made relative to.
-
-    Returns:
-        PipelineResult: The result with a relative path, or unchanged if it
-            has no path.
-
-    Raises:
-        PDFPathError: If the PDF is not inside `output_dir`.
-
-    """
-    if result.path is None:
-        return result
-    try:
-        relative_path = result.path.resolve().relative_to(output_dir.resolve())
-    except ValueError as path_error:
-        error_message = (
-            f"PDF {result.path} for {result.input_doi} is not inside the output "
-            f"directory {output_dir}"
-        )
-        raise PDFPathError(error_message) from path_error
-    return result.model_copy(update={"path": relative_path})
 
 
 def log_summary(results: list[PipelineResult]) -> None:
@@ -203,7 +139,7 @@ def main(input_args: Sequence[str] | None = None) -> int:
         settings = load_settings()
         if args.upload:
             validate_upload_settings(settings)
-        dois = read_dois(args.input)
+        identifiers = read_identifiers(args.input)
         fetcher = build_fetcher(settings)
         prepare_output_dir(args.output)
         enabled_providers_string = ", ".join(
@@ -211,7 +147,9 @@ def main(input_args: Sequence[str] | None = None) -> int:
         )
         logger.info(f"Enabled providers: {enabled_providers_string}")
         results = asyncio.run(
-            fetch_fulltexts(dois, args.output / PDF_DIR_NAME, fetcher, args.chunk_size)
+            fetch_fulltexts(
+                identifiers, args.output / PDF_DIR_NAME, fetcher, args.chunk_size
+            )
         )
         if args.upload:
             results = asyncio.run(upload_results(results, settings))
