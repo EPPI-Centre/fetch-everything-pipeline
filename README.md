@@ -15,7 +15,7 @@ Add `--upload` to send fetched PDFs to Azure Blob Storage:
 uv run fetch-pipeline --input dois.tsv --output out/ --upload
 ```
 
-- `--input`: a tab-separated file with two columns and no header row: an item ID, then a DOI. URL and `doi:` prefixes are accepted on the DOI. Surrounding whitespace is trimmed, columns after the second are ignored, and rows without both an item ID and a DOI are skipped.
+- `--input`: a tab-separated file with two columns and no header row: an item ID, then a DOI. URL and `doi:` prefixes are accepted on the DOI. Surrounding whitespace is trimmed, columns after the second are ignored, and blank rows are skipped. A row with a missing or invalid DOI is kept and reported as `invalid_doi`.
 - `--output`: a new or empty directory. PDFs are written to `out/pdfs/` and one result per input row to `out/results.csv`.
 - `--chunk-size` (optional, default 50): number of unique DOIs passed to the fetcher at once.
 - `--upload` (optional, for dev/testing use locally): uploads each fetched PDF to the configured container as `<PDF filename stem>-<random-hex>.pdf` with the uploaded name recorded in `blob_name`. It also uploads `results.csv` to `results/<UTC timestamp>-<run-id>-<random-hex>/results.csv` so each run's DOI-to-blob mapping is retained. PDF upload failures are recorded as `upload_failed`, other DOIs continue.
@@ -24,7 +24,7 @@ Per-DOI failures are recorded in the results. The command exits with 1 when conf
 
 ### Results file
 
-`results.csv` has a header row, then one row per input row, in input order (duplicate and invalid DOIs included; skipped rows are not). Empty cells mean "no value".
+`results.csv` has a header row, then one row per input row, in input order (duplicates and invalid or missing DOIs included; blank rows are not). Empty cells mean "no value".
 
 | Column           | Contents                                                                                                |
 | ---------------- | ------------------------------------------------------------------------------------------------------- |
