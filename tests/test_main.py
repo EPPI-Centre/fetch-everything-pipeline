@@ -58,6 +58,12 @@ def test_read_identifiers_happy_path(input_file: Path):
     assert all(
         isinstance(item, IdentifierDOIPair) for item in result
     ), "should return a list of IdentifierPair instances"
+    assert result[0] == IdentifierDOIPair(item_id="item1", doi="10.1000/a")
+    assert result[1] == IdentifierDOIPair(item_id="item2", doi="not a doi")
+    assert result[2] == IdentifierDOIPair(
+        item_id="item3", doi="https://doi.org/10.1000/A"
+    )
+    assert result[3] == IdentifierDOIPair(item_id="item4", doi="10.1000/b")
 
 
 def test_read_identifiers_strips_and_skips_blank_lines(tmp_path: Path):
@@ -79,10 +85,11 @@ def test_read_identifiers_strips_and_skips_blank_lines(tmp_path: Path):
 
 
 def test_read_identifiers_ignores_byte_order_mark(tmp_path: Path):
-    test_doi_list = ["﻿10.1000/a", "10.1000/b"]
-    identifier_file = editable_input_file(tmp_path, test_doi_list)
-    assert read_identifiers(identifier_file) == [
-        read_identifiers(identifier_file)[i] for i in range(2)
+    path = tmp_path / "dois.tsv"
+    path.write_text("\ufeffitem1\t10.1000/a\nitem2\t10.1000/b\n", encoding="utf-8")
+    assert read_identifiers(path) == [
+        IdentifierDOIPair(item_id="item1", doi="10.1000/a"),
+        IdentifierDOIPair(item_id="item2", doi="10.1000/b"),
     ], "should ignore a leading byte order mark"
 
 
@@ -90,15 +97,19 @@ def test_read_identifiers_keeps_duplicates_and_invalid_lines(tmp_path: Path):
     test_doi_list = ["10.1000/a", "not a doi", "10.1000/a"]
     identifier_file = editable_input_file(tmp_path, test_doi_list)
     assert read_identifiers(identifier_file) == [
-        read_identifiers(identifier_file)[i] for i in range(len(test_doi_list))
+        IdentifierDOIPair(item_id="item1", doi="10.1000/a"),
+        IdentifierDOIPair(item_id="item2", doi="not a doi"),
+        IdentifierDOIPair(item_id="item3", doi="10.1000/a"),
     ], "should keep duplicates and invalid lines"
 
 
 @pytest.mark.parametrize("content", ["", "\n  \n"])
 def test_read_identifiers_rejects_file_without_dois(tmp_path: Path, content: str):
-    identifier_file = editable_input_file(tmp_path, [content])
+    path = tmp_path / "dois.tsv"
+    path.write_text("item1\t" + content)
+
     with pytest.raises(InputFileError, match="No identifiers found in input file"):
-        read_identifiers(identifier_file)
+        read_identifiers(path)
 
 
 def test_read_identifiers_rejects_missing_file(tmp_path: Path):
