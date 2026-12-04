@@ -27,8 +27,10 @@ def read_identifiers(path: Path) -> list[IdentifierDOIPair]:
     """
     Read identifiers from a tab-separated file with item ID and DOI columns.
 
-    Surrounding whitespace is removed from each column. Rows without both an
-    item ID and a DOI are skipped, and columns after the second are ignored.
+    Surrounding whitespace is removed from each column and columns after the
+    second are ignored. Rows with neither an item ID nor a DOI are skipped. A
+    missing item ID or DOI is kept as an empty string, so the row still gets a
+    result (an empty DOI becomes `invalid_doi`).
     A leading byte order mark is ignored if present (for Windows users).
 
     Args:
@@ -49,20 +51,14 @@ def read_identifiers(path: Path) -> list[IdentifierDOIPair]:
     except (OSError, UnicodeDecodeError) as read_error:
         error_message = f"Cannot read input file {path}: {read_error}"
         raise InputFileError(error_message) from read_error
-    if not lines:
-        error_message = f"No identifiers found in input file {path}"
-        raise InputFileError(error_message)
 
     identifier_doi_pairs = []
-    for _, line in enumerate(lines):
-        if not line or not line[0].strip():
+    for line in lines:
+        item_id = line[0].strip() if len(line) > 0 else ""
+        doi = line[1].strip() if len(line) > 1 else ""
+        if not item_id and not doi:
             continue
-        if len(line) < len(IdentifierDOIPair.model_fields) or not line[1].strip():
-            continue
-        doi = line[1].strip()
-        if not doi:
-            continue
-        identifier_doi_pairs.append(IdentifierDOIPair(item_id=line[0].strip(), doi=doi))
+        identifier_doi_pairs.append(IdentifierDOIPair(item_id=item_id, doi=doi))
 
     if not identifier_doi_pairs:
         error_message = f"No identifiers found in input file {path}"

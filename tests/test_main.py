@@ -67,21 +67,33 @@ def test_read_identifiers_happy_path(input_file: Path):
 
 
 def test_read_identifiers_strips_and_skips_blank_lines(tmp_path: Path):
-    test_doi_list = ["  10.1000/a  ", "", "   ", "10.1000/b\r\n"]
+    path = tmp_path / "dois.tsv"
+    path.write_text("  item1 \t  10.1000/a  \n\n   \n \t \nitem2\t10.1000/b\r\n")
 
-    identifier_file = editable_input_file(tmp_path, test_doi_list)
-    expected_dois = [item.strip() for item in test_doi_list if item.strip()]
-    expected_item_ids = [
-        f"item{i+1}" for i, doi in enumerate(test_doi_list) if doi.strip()
-    ]
-    result = read_identifiers(identifier_file)
+    assert read_identifiers(path) == [
+        IdentifierDOIPair(item_id="item1", doi="10.1000/a"),
+        IdentifierDOIPair(item_id="item2", doi="10.1000/b"),
+    ], "should strip whitespace and skip blank lines"
 
-    assert [
-        item.doi for item in result
-    ] == expected_dois, "should strip whitespace and skip blank lines"
-    assert [
-        item.item_id for item in result
-    ] == expected_item_ids, "should generate corresponding item IDs"
+
+@pytest.mark.parametrize("line", ["item1\t", "item1\t   ", "item1"])
+def test_read_identifiers_keeps_rows_with_missing_doi(tmp_path: Path, line: str):
+    path = tmp_path / "dois.tsv"
+    path.write_text(f"item0\t10.1000/a\n{line}\n")
+
+    assert read_identifiers(path) == [
+        IdentifierDOIPair(item_id="item0", doi="10.1000/a"),
+        IdentifierDOIPair(item_id="item1", doi=""),
+    ], "should keep a row with a missing DOI so it is reported as invalid"
+
+
+def test_read_identifiers_keeps_rows_with_missing_item_id(tmp_path: Path):
+    path = tmp_path / "dois.tsv"
+    path.write_text("\t10.1000/a\n")
+
+    assert read_identifiers(path) == [
+        IdentifierDOIPair(item_id="", doi="10.1000/a")
+    ], "should keep a row with a missing item ID"
 
 
 def test_read_identifiers_ignores_byte_order_mark(tmp_path: Path):
@@ -106,7 +118,7 @@ def test_read_identifiers_keeps_duplicates_and_invalid_lines(tmp_path: Path):
 @pytest.mark.parametrize("content", ["", "\n  \n"])
 def test_read_identifiers_rejects_file_without_dois(tmp_path: Path, content: str):
     path = tmp_path / "dois.tsv"
-    path.write_text("item1\t" + content)
+    path.write_text(content)
 
     with pytest.raises(InputFileError, match="No identifiers found in input file"):
         read_identifiers(path)
@@ -123,6 +135,19 @@ def test_read_identifiers_rejects_non_utf8_file(tmp_path: Path):
 
     with pytest.raises(InputFileError, match="Cannot read input file"):
         read_identifiers(identifier_file)
+
+
+@pytest.mark.usefixtures("cli_fetcher_with_pdf")
+def test_main_reports_missing_doi_as_invalid(tmp_path: Path):
+    path = tmp_path / "dois.tsv"
+    path.write_text("item1\t\n")
+    output = tmp_path / "out"
+
+    assert main(["--input", str(path), "--output", str(output)]) == 0
+    [result] = read_results(output / RESULTS_FILE_NAME)
+    assert result.input_id == "item1"
+    assert result.input_doi == ""
+    assert result.status is Status.INVALID_DOI
 
 
 def test_parse_args_defaults_chunk_size():
