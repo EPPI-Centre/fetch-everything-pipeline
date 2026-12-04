@@ -15,8 +15,8 @@ Add `--upload` to send fetched PDFs to Azure Blob Storage:
 uv run fetch-pipeline --input dois.tsv --output out/ --upload
 ```
 
-- `--input`: a text file with one DOI per line. URL and `doi:` prefixes are accepted; blank lines are skipped.
-- `--output`: a new or empty directory. PDFs are written to `out/pdfs/` and one result per input line to `out/results.csv`.
+- `--input`: a tab-separated file with two columns and no header row: an item ID, then a DOI. URL and `doi:` prefixes are accepted on the DOI. Surrounding whitespace is trimmed, columns after the second are ignored, and rows without both an item ID and a DOI are skipped.
+- `--output`: a new or empty directory. PDFs are written to `out/pdfs/` and one result per input row to `out/results.csv`.
 - `--chunk-size` (optional, default 50): number of unique DOIs passed to the fetcher at once.
 - `--upload` (optional, for dev/testing use locally): uploads each fetched PDF to the configured container as `<PDF filename stem>-<random-hex>.pdf` with the uploaded name recorded in `blob_name`. It also uploads `results.csv` to `results/<UTC timestamp>-<run-id>-<random-hex>/results.csv` so each run's DOI-to-blob mapping is retained. PDF upload failures are recorded as `upload_failed`, other DOIs continue.
 
@@ -24,20 +24,21 @@ Per-DOI failures are recorded in the results. The command exits with 1 when conf
 
 ### Results file
 
-`results.csv` has a header row, then one row per input line, in input order (duplicates and invalid lines included). Empty cells mean "no value".
+`results.csv` has a header row, then one row per input row, in input order (duplicate and invalid DOIs included; skipped rows are not). Empty cells mean "no value".
 
-| Column           | Contents                                                                                                   |
-| ---------------- | ---------------------------------------------------------------------------------------------------------- |
-| `index`          | Position of the DOI in the input, from 0.                                                                  |
-| `input_doi`      | The input line exactly as given (after trimming whitespace). Join on this to match results to your inputs. |
-| `normalised_doi` | The DOI after removing prefixes and lower-casing; empty if invalid.                                        |
-| `status`         | `fetched`, `not_found`, `invalid_doi`, `error` or `upload_failed`.                                         |
-| `source`         | The provider that supplied the PDF, when fetched.                                                          |
-| `path`           | The PDF's location **relative to the folder containing `results.csv`**, e.g. `pdfs/<name>.pdf`.            |
-| `blob_name`      | The uploaded blob's name, with `--upload` only.                                                            |
-| `error`          | What went wrong, for `error` and `upload_failed`.                                                          |
+| Column           | Contents                                                                                                |
+| ---------------- | ------------------------------------------------------------------------------------------------------- |
+| `index`          | Position of the row among the input rows that were read, from 0.                                        |
+| `input_id`       | The item ID exactly as given (after trimming whitespace). Join on this to match results to your inputs. |
+| `input_doi`      | The DOI exactly as given (after trimming whitespace).                                                   |
+| `normalised_doi` | The DOI after removing prefixes and lower-casing; empty if invalid.                                     |
+| `status`         | `fetched`, `not_found`, `invalid_doi`, `error` or `upload_failed`.                                      |
+| `source`         | The provider that supplied the PDF, when fetched.                                                       |
+| `path`           | The PDF's location **relative to the folder containing `results.csv`**, e.g. `pdfs/<name>.pdf`.         |
+| `blob_name`      | The uploaded blob's name, with `--upload` only.                                                         |
+| `error`          | What went wrong, for `error` and `upload_failed`.                                                       |
 
-Inputs with the same DOI share one PDF, so several rows can have the same `path`. To find a PDF, join the location you chose for the output (a local folder, or the Azure ML output URI) with `path`.
+Inputs with the same DOI share one PDF, even when their item IDs differ, so several rows can have the same `path`. To find a PDF, join the location you chose for the output (a local folder, or the Azure ML output URI) with `path`.
 
 ### Container smoke test
 

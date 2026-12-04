@@ -24,7 +24,7 @@ from fetch_everything_pipeline.fetch import (
     fetch_fulltexts,
     prepare_output_dir,
 )
-from fetch_everything_pipeline.identifiers import IdentifierDOIPair
+from fetch_everything_pipeline.file_io import IdentifierDOIPair
 from fetch_everything_pipeline.models import Status
 from fetch_everything_pipeline.settings import PipelineSettings
 from tests.fakes import mock_fetch

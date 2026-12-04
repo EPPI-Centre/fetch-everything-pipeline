@@ -9,7 +9,7 @@ from fetch_everything_pipeline.models import PipelineResult
 
 
 class InputFileError(Exception):
-    """Raised when the input file cannot be read or holds no DOIs."""
+    """Raised when the input file cannot be read or holds no identifiers."""
 
 
 class PDFPathError(Exception):
@@ -27,7 +27,8 @@ def read_identifiers(path: Path) -> list[IdentifierDOIPair]:
     """
     Read identifiers from a tab-separated file with item ID and DOI columns.
 
-    Surrounding whitespace is removed and blank lines are skipped.
+    Surrounding whitespace is removed from each column. Rows without both an
+    item ID and a DOI are skipped, and columns after the second are ignored.
     A leading byte order mark is ignored if present (for Windows users).
 
     Args:
@@ -35,8 +36,7 @@ def read_identifiers(path: Path) -> list[IdentifierDOIPair]:
 
     Returns:
         list[IdentifierDOIPair]: The item ID and DOI pairs in the order presented
-            in the file.
-            Duplicates and invalid lines (non-null) are preserved.
+            in the file. Duplicates and invalid DOIs are preserved.
 
     Raises:
         InputFileError: If the file can't be read or holds no identifiers.
