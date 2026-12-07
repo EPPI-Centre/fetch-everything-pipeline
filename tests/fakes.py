@@ -10,7 +10,26 @@ from fer.fetching.core import DOIStudyCollection
 from pydantic import BaseModel, ConfigDict
 from pytest_mock import MockType
 
+from fetch_everything_pipeline.file_io import IdentifierDOIPair
+
 FakeFetch = Callable[..., Awaitable[list[FullTextResult]]]
+
+
+def pairs(*dois: str) -> list[IdentifierDOIPair]:
+    """
+    Pair each DOI with an item ID numbered by its position.
+
+    Args:
+        *dois (str): The DOIs, in input order.
+
+    Returns:
+        list[IdentifierDOIPair]: One pair per DOI, with item IDs `item-0`,
+            `item-1`, and so on.
+
+    """
+    return [
+        IdentifierDOIPair(item_id=f"item-{i}", doi=doi) for i, doi in enumerate(dois)
+    ]
 
 
 def make_error(error_type: type[Exception], message: str) -> Exception:

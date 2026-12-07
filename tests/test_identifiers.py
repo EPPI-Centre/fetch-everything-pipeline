@@ -3,12 +3,12 @@
 import pytest
 from fer.local.run import generate_study_collection_from_dois
 
-from fetch_everything_pipeline.file_io import IdentifierDOIPair
 from fetch_everything_pipeline.identifiers import (
     PreparedIdentifiers,
     prepare_identifiers,
 )
 from fetch_everything_pipeline.models import Status
+from tests.fakes import pairs
 
 
 def all_indices(prepared: PreparedIdentifiers) -> list[int]:
@@ -19,23 +19,23 @@ def all_indices(prepared: PreparedIdentifiers) -> list[int]:
 
 
 @pytest.mark.parametrize(
-    "input_identifiers",
+    "input_doi",
     [
-        IdentifierDOIPair(item_id="item1", doi="10.1000/abc"),
-        IdentifierDOIPair(item_id="item2", doi="10.1000/ABC"),
-        IdentifierDOIPair(item_id="item3", doi="https://doi.org/10.1000/abc"),
-        IdentifierDOIPair(item_id="item4", doi="http://doi.org/10.1000/abc"),
-        IdentifierDOIPair(item_id="item5", doi="https://dx.doi.org/10.1000/abc"),
-        IdentifierDOIPair(item_id="item6", doi="http://dx.doi.org/10.1000/abc"),
-        IdentifierDOIPair(item_id="item7", doi="doi:10.1000/abc"),
-        IdentifierDOIPair(item_id="item8", doi="DOI: 10.1000/abc"),
-        IdentifierDOIPair(item_id="item9", doi="  10.1000/abc  "),
-        IdentifierDOIPair(item_id="item10", doi="\t10.1000/abc\n"),
-        IdentifierDOIPair(item_id="item11", doi=" https://doi.org/10.1000/abc "),
+        "10.1000/abc",
+        "10.1000/ABC",
+        "https://doi.org/10.1000/abc",
+        "http://doi.org/10.1000/abc",
+        "https://dx.doi.org/10.1000/abc",
+        "http://dx.doi.org/10.1000/abc",
+        "doi:10.1000/abc",
+        "DOI: 10.1000/abc",
+        "  10.1000/abc  ",
+        "\t10.1000/abc\n",
+        " https://doi.org/10.1000/abc ",
     ],
 )
-def test_normalises_prefixes_and_case(input_identifiers: IdentifierDOIPair):
-    prepared = prepare_identifiers([input_identifiers])
+def test_normalises_prefixes_and_case(input_doi: str):
+    prepared = prepare_identifiers(pairs(input_doi))
 
     assert [study.doi.identifier for study in prepared.studies.studies] == [
         "10.1000/abc"
@@ -45,28 +45,20 @@ def test_normalises_prefixes_and_case(input_identifiers: IdentifierDOIPair):
 
 def test_uid_matches_fer():
     """The same DOI must get the same uid, and so the same file name, as in FER."""
-    identifiers = [
-        IdentifierDOIPair(item_id="item1", doi="10.1000/abc"),
-        IdentifierDOIPair(item_id="item2", doi="10.1000/xyz"),
-    ]
-    dois = [id_pair.doi for id_pair in identifiers]
+    dois = ["10.1000/abc", "10.1000/xyz"]
     fer_uids = [
         study.uid for study in generate_study_collection_from_dois(dois).studies
     ]
+    prepared = prepare_identifiers(pairs(*dois))
 
-    assert [
-        study.uid for study in prepare_identifiers(identifiers).studies.studies
-    ] == fer_uids
+    assert [study.uid for study in prepared.studies.studies] == fer_uids
 
 
 def test_duplicates_share_one_study():
-    test_identifiers = [
-        IdentifierDOIPair(item_id="item1", doi="10.1000/abc"),
-        IdentifierDOIPair(item_id="item2", doi="https://doi.org/10.1000/ABC"),
-        IdentifierDOIPair(item_id="item3", doi="10.1000/xyz"),
-        IdentifierDOIPair(item_id="item4", doi="doi:10.1000/abc"),
-    ]
-    prepared = prepare_identifiers(test_identifiers)
+    identifiers = pairs(
+        "10.1000/abc", "https://doi.org/10.1000/ABC", "10.1000/xyz", "doi:10.1000/abc"
+    )
+    prepared = prepare_identifiers(identifiers)
 
     abc, xyz = prepared.studies.studies
     assert abc.doi.identifier == "10.1000/abc"
@@ -75,11 +67,7 @@ def test_duplicates_share_one_study():
 
 
 def test_padded_duplicate_shares_study_with_unpadded():
-    test_identifier_combo = [
-        IdentifierDOIPair(item_id="item1", doi="10.1000/abc"),
-        IdentifierDOIPair(item_id="item2", doi=" 10.1000/abc "),
-    ]
-    prepared = prepare_identifiers(test_identifier_combo)
+    prepared = prepare_identifiers(pairs("10.1000/abc", " 10.1000/abc "))
 
     [study] = prepared.studies.studies
     assert prepared.input_indices == {study.uid: [0, 1]}
@@ -87,16 +75,12 @@ def test_padded_duplicate_shares_study_with_unpadded():
 
 @pytest.mark.parametrize("input_doi", ["not a doi", "", "   ", "https://doi.org/"])
 def test_invalid_input_becomes_invalid_doi_result(input_doi: str):
-    test_identifier_combo = [
-        IdentifierDOIPair(item_id="item1", doi="10.1000/abc"),
-        IdentifierDOIPair(item_id="item2", doi=input_doi),
-    ]
-    prepared = prepare_identifiers(test_identifier_combo)
+    prepared = prepare_identifiers(pairs("10.1000/abc", input_doi))
 
     assert len(prepared.studies.studies) == 1
     [result] = prepared.invalid
     assert result.index == 1
-    assert result.input_id == "item2"
+    assert result.input_id == "item-1"
     assert result.input_doi == input_doi
     assert result.normalised_doi is None
     assert result.status is Status.INVALID_DOI
@@ -104,14 +88,7 @@ def test_invalid_input_becomes_invalid_doi_result(input_doi: str):
 
 
 def test_every_input_accounted_for_once():
-    identifiers = [
-        IdentifierDOIPair(item_id="item1", doi="10.1000/abc"),
-        IdentifierDOIPair(item_id="item2", doi="bad"),
-        IdentifierDOIPair(item_id="item3", doi="10.1000/ABC"),
-        IdentifierDOIPair(item_id="item4", doi=""),
-        IdentifierDOIPair(item_id="item5", doi="10.1000/xyz"),
-        IdentifierDOIPair(item_id="item6", doi="bad"),
-    ]
+    identifiers = pairs("10.1000/abc", "bad", "10.1000/ABC", "", "10.1000/xyz", "bad")
 
     assert all_indices(prepare_identifiers(identifiers)) == list(
         range(len(identifiers))

@@ -7,14 +7,18 @@ import pytest
 from fer.config import ExternalAPI
 from pydantic import ValidationError
 
+from fetch_everything_pipeline.file_io import write_results
 from fetch_everything_pipeline.models import (
     PipelineResult,
     Status,
 )
 
 
-def test_serialised_shape(temp_results_file: Path):
-    with temp_results_file.open(encoding="utf-8", newline="") as f:
+def test_serialised_shape(tmp_path: Path, results: list[PipelineResult]):
+    path = tmp_path / "results.csv"
+    write_results(results[:2], path)
+
+    with path.open(encoding="utf-8", newline="") as f:
         first, second = csv.DictReader(f)
     assert first == {
         "index": "0",

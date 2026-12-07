@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from fetch_everything_pipeline import PDF_DIR_NAME
 from fetch_everything_pipeline.file_io import (
     EmptyResultSetError,
     IdentifierDOIPair,
@@ -20,35 +21,19 @@ from fetch_everything_pipeline.file_io import (
 )
 from fetch_everything_pipeline.models import PipelineResult, Status
 
-PDF_DIR_NAME = "pdfs"
-
 
 def read_rows(path: Path) -> list[list[str]]:
     with path.open(encoding="utf-8", newline="") as f:
         return list(csv.reader(f))
 
 
-def editable_input_file(tmp_path: Path, doi_content: list[str]) -> Path:
-    path = tmp_path / "editable_dois.tsv"
-    item_id_doi_combination = [f"item{i+1}\t{doi}" for i, doi in enumerate(doi_content)]
-    path.write_text("\n".join(item_id_doi_combination) + "\n")
-    return path
-
-
 def test_read_identifiers_happy_path(input_file: Path):
-    result = read_identifiers(input_file)
-    assert len(result) == len(
-        input_file.read_text().strip().split("\n")
-    ), "Should include the entire input file content"
-    assert all(
-        isinstance(item, IdentifierDOIPair) for item in result
-    ), "should return a list of IdentifierPair instances"
-    assert result[0] == IdentifierDOIPair(item_id="item1", doi="10.1000/a")
-    assert result[1] == IdentifierDOIPair(item_id="item2", doi="not a doi")
-    assert result[2] == IdentifierDOIPair(
-        item_id="item3", doi="https://doi.org/10.1000/A"
-    )
-    assert result[3] == IdentifierDOIPair(item_id="item4", doi="10.1000/b")
+    assert read_identifiers(input_file) == [
+        IdentifierDOIPair(item_id="item1", doi="10.1000/a"),
+        IdentifierDOIPair(item_id="item2", doi="not a doi"),
+        IdentifierDOIPair(item_id="item3", doi="https://doi.org/10.1000/A"),
+        IdentifierDOIPair(item_id="item4", doi="10.1000/b"),
+    ], "should read every row as an item ID and DOI pair, in file order"
 
 
 def test_read_identifiers_strips_and_skips_blank_lines(tmp_path: Path):
@@ -72,23 +57,16 @@ def test_read_identifiers_keeps_rows_with_missing_doi(tmp_path: Path, line: str)
     ], "should keep a row with a missing DOI so it is reported as invalid"
 
 
-def test_read_identifiers_keeps_rows_with_missing_item_id(tmp_path: Path):
-    path = tmp_path / "dois.tsv"
-    path.write_text("\t10.1000/a\n")
-
-    assert read_identifiers(path) == [
-        IdentifierDOIPair(item_id="", doi="10.1000/a")
-    ], "should keep a row with a missing item ID"
-
-
-def test_read_identifiers_warns_on_missing_item_id(
+def test_read_identifiers_keeps_and_warns_on_missing_item_id(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ):
     path = tmp_path / "dois.tsv"
     path.write_text("item1\t10.1000/a\n\t10.1000/b\n")
 
-    read_identifiers(path)
-
+    assert read_identifiers(path) == [
+        IdentifierDOIPair(item_id="item1", doi="10.1000/a"),
+        IdentifierDOIPair(item_id="", doi="10.1000/b"),
+    ], "should keep a row with a missing item ID"
     assert "No item ID on line 2" in caplog.text, "should warn about a missing ID"
 
 
@@ -118,16 +96,17 @@ def test_read_identifiers_only_checks_first_row_for_header(tmp_path: Path):
     ], "should keep invalid DOIs after the first row"
 
 
-def test_read_identifiers_first_row_with_empty_doi_is_not_header(
-    tmp_path: Path, caplog: pytest.LogCaptureFixture
+@pytest.mark.parametrize("first_doi", ["", "10.123.456"])
+def test_read_identifiers_first_row_with_invalid_doi_is_not_header(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, first_doi: str
 ):
     path = tmp_path / "dois.tsv"
-    path.write_text("item1\t\nitem2\t10.1000/a\n")
+    path.write_text(f"item1\t{first_doi}\nitem2\t10.1000/a\n")
 
     assert read_identifiers(path) == [
-        IdentifierDOIPair(item_id="item1", doi=""),
+        IdentifierDOIPair(item_id="item1", doi=first_doi),
         IdentifierDOIPair(item_id="item2", doi="10.1000/a"),
-    ], "should keep a first row with an empty DOI so it is reported as invalid"
+    ], "should keep a first row with an invalid DOI so it is reported as invalid"
     assert "Skipping header row" not in caplog.text
 
 
@@ -158,9 +137,10 @@ def test_read_identifiers_ignores_byte_order_mark(tmp_path: Path):
 
 
 def test_read_identifiers_keeps_duplicates_and_invalid_lines(tmp_path: Path):
-    test_doi_list = ["10.1000/a", "not a doi", "10.1000/a"]
-    identifier_file = editable_input_file(tmp_path, test_doi_list)
-    assert read_identifiers(identifier_file) == [
+    path = tmp_path / "dois.tsv"
+    path.write_text("item1\t10.1000/a\nitem2\tnot a doi\nitem3\t10.1000/a\n")
+
+    assert read_identifiers(path) == [
         IdentifierDOIPair(item_id="item1", doi="10.1000/a"),
         IdentifierDOIPair(item_id="item2", doi="not a doi"),
         IdentifierDOIPair(item_id="item3", doi="10.1000/a"),
@@ -182,11 +162,11 @@ def test_read_identifiers_rejects_missing_file(tmp_path: Path):
 
 
 def test_read_identifiers_rejects_non_utf8_file(tmp_path: Path):
-    identifier_file = editable_input_file(tmp_path, ["bad"])
-    identifier_file.write_bytes(b"\xff\xfe\x00bad")
+    path = tmp_path / "dois.tsv"
+    path.write_bytes(b"\xff\xfe\x00bad")
 
     with pytest.raises(InputFileError, match="Cannot read input file"):
-        read_identifiers(identifier_file)
+        read_identifiers(path)
 
 
 def test_relative_pdf_path_is_relative_to_output_dir(
@@ -234,9 +214,7 @@ def test_relative_pdf_path_rejects_pdf_outside_output_dir(
         relative_pdf_path(result, tmp_path / "out")
 
 
-def test_relative_pdf_path_leaves_results_without_path_unchanged(
-    tmp_path: Path, fetched_at: Callable[[Path], PipelineResult]
-):
+def test_relative_pdf_path_leaves_results_without_path_unchanged(tmp_path: Path):
     result = PipelineResult(
         index=0, input_id="item-0", input_doi="10.1000/a", status=Status.NOT_FOUND
     )
@@ -379,29 +357,10 @@ def test_read_reports_missing_file(tmp_path: Path):
         read_results(tmp_path / "missing.csv")
 
 
-def test_read_identifiers_ignores_extra_columns(
-    tmp_path: Path,
-):
-    path = tmp_path / "identifiers.csv"
-    test_item_id = "item-0"
-    test_doi = "10.1000/ABCDEF"
-    test_extra = "ignored-content"
-    test_header_row = "item_id\tdoi\textra"
-    test_row = f"{test_item_id}\t{test_doi}\t{test_extra}"
-    path.write_text(f"{test_header_row}\n{test_row}\n", encoding="utf-8")
-    identifiers = read_identifiers(path)
-    assert identifiers == [
-        IdentifierDOIPair(item_id=test_item_id, doi=test_doi)
-    ], "Expect to see a single identifier ignoring extra columns"
+def test_read_identifiers_ignores_extra_columns(tmp_path: Path):
+    path = tmp_path / "dois.tsv"
+    path.write_text("item1\t10.1000/a\tignored\n")
 
-
-def test_read_identifiers_invalid_doi_in_first_data_row_retained(tmp_path: Path):
-    path = tmp_path / "identifiers.csv"
-    test_item_id = "item-0"
-    test_invalid_doi = "10.123.456"
-    test_row = f"{test_item_id}\t{test_invalid_doi}"
-    path.write_text(f"{test_row}\n", encoding="utf-8")
-    identifiers = read_identifiers(path)
-    assert identifiers == [
-        IdentifierDOIPair(item_id=test_item_id, doi=test_invalid_doi)
-    ], "Expect to retain invalid DOI in the first data row"
+    assert read_identifiers(path) == [
+        IdentifierDOIPair(item_id="item1", doi="10.1000/a")
+    ], "should ignore columns after the second"
