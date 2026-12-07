@@ -359,7 +359,8 @@ def test_read_reports_missing_file(tmp_path: Path):
 
 def test_read_identifiers_ignores_extra_columns(tmp_path: Path):
     path = tmp_path / "dois.tsv"
-    path.write_text("item1\t10.1000/a\tignored\n")
+    test_header = "item_id\tdoi\textra"
+    path.write_text(f"{test_header}\nitem1\t10.1000/a\tignored\n")
 
     assert read_identifiers(path) == [
         IdentifierDOIPair(item_id="item1", doi="10.1000/a")
