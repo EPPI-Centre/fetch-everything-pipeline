@@ -3,7 +3,6 @@
 import csv
 from pathlib import Path
 
-from fer.utils import InvalidDOIError, validate_doi
 from loguru import logger
 from pydantic import BaseModel, ValidationError
 
@@ -44,12 +43,7 @@ def is_header_row(item_id: str, doi: str) -> bool:
     """
     Determine if a row is a header rather than data.
 
-    Header rows have both columns filled.
-    The DOI column is rejected as a valid DOI in header rows by
-    the FER DOI validation.
-
-    This uses the same validation as the rest of the
-    pipeline for consistency.
+    Match `item_id` or `itemid` and `doi`, ignoring case and whitespace.
 
     Args:
         item_id (str): An item ID for a work.
@@ -59,13 +53,10 @@ def is_header_row(item_id: str, doi: str) -> bool:
         bool: Does the row look like a header?
 
     """
-    if not item_id or not doi:
-        return False
-    try:
-        validate_doi(doi)
-    except InvalidDOIError:
-        return True
-    return False
+    return item_id.strip().casefold() in {
+        "item_id",
+        "itemid",
+    } and doi.strip().casefold() in {"doi"}
 
 
 def parse_file_contents(
@@ -123,10 +114,10 @@ def read_identifiers(input_file_path: Path) -> list[IdentifierDOIPair]:
     A warning is logged for a missing item ID as that result
     can't be matched to an item.
 
-    The first non-blank row is skipped with a warning if `is_header_row`
-    flags that it is a header based on DOI validity.
-    Only the first row is checked, so invalid DOIs on
-    later rows are kept.
+    The first non-blank row is skipped with a warning if its first two
+    columns match `item_id` or `itemid`, and `doi`, case-insensitively.
+    Other header labels are treated as data. Only the first non-blank row
+    is checked, and invalid DOIs are kept.
 
     Fields are handled literally, quote characters included.
     A leading byte order mark is ignored if present for Windows users.
