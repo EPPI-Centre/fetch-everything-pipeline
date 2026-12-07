@@ -29,7 +29,6 @@ class PreparedIdentifiers(BaseModel):
     """
 
     studies: DOIStudyCollection = Field(default_factory=DOIStudyCollection)
-    item_ids: dict[UUID, list[str]] = Field(default_factory=dict)
     input_indices: dict[UUID, list[int]] = Field(default_factory=dict)
     invalid: list[PipelineResult] = Field(default_factory=list)
 
@@ -59,7 +58,6 @@ def prepare_identifiers(identifiers: list[IdentifierDOIPair]) -> PreparedIdentif
     """
     studies: dict[UUID, DOIStudy] = {}
     input_indices: dict[UUID, list[int]] = {}
-    item_ids: dict[UUID, list[str]] = {}
     invalid: list[PipelineResult] = []
 
     for index, identifier in enumerate(identifiers):
@@ -83,11 +81,9 @@ def prepare_identifiers(identifiers: list[IdentifierDOIPair]) -> PreparedIdentif
         if uid not in studies:
             studies[uid] = DOIStudy(doi=doi, uid=uid)
         input_indices.setdefault(uid, []).append(index)
-        item_ids.setdefault(uid, []).append(input_id)
 
     return PreparedIdentifiers(
         studies=DOIStudyCollection(studies=list(studies.values())),
-        item_ids=item_ids,
         input_indices=input_indices,
         invalid=invalid,
     )

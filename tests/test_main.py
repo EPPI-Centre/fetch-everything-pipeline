@@ -1,5 +1,6 @@
 """Define tests for the steering code."""
 
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -11,130 +12,17 @@ import fetch_everything_pipeline
 from fetch_everything_pipeline import (
     PDF_DIR_NAME,
     RESULTS_FILE_NAME,
-    InputFileError,
-    PDFPathError,
     log_summary,
     main,
     parse_args,
 )
 from fetch_everything_pipeline.fetch import DEFAULT_CHUNK_SIZE
 from fetch_everything_pipeline.file_io import (
-    IdentifierDOIPair,
     read_identifiers,
-    relative_pdf_path,
 )
 from fetch_everything_pipeline.models import PipelineResult, Status, read_results
 from fetch_everything_pipeline.settings import PipelineSettings, SettingsLoadError
 from tests.fakes import is_unique_blob_name, mock_fetch
-
-
-@pytest.fixture
-def input_file(tmp_path: Path) -> Path:
-    path = tmp_path / "dois.tsv"
-
-    test_identifier_content = [
-        "item1\t10.1000/a",
-        "item2\tnot a doi",
-        "item3\thttps://doi.org/10.1000/A",
-        "item4\t10.1000/b",
-    ]
-    path.write_text("\n".join(test_identifier_content) + "\n")
-
-    return path
-
-
-def editable_input_file(tmp_path: Path, doi_content: list[str]) -> Path:
-    path = tmp_path / "editable_dois.tsv"
-    item_id_doi_combination = [f"item{i+1}\t{doi}" for i, doi in enumerate(doi_content)]
-    path.write_text("\n".join(item_id_doi_combination) + "\n")
-    return path
-
-
-def test_read_identifiers_happy_path(input_file: Path):
-    result = read_identifiers(input_file)
-    assert len(result) == len(
-        input_file.read_text().strip().split("\n")
-    ), "Should include the entire input file content"
-    assert all(
-        isinstance(item, IdentifierDOIPair) for item in result
-    ), "should return a list of IdentifierPair instances"
-    assert result[0] == IdentifierDOIPair(item_id="item1", doi="10.1000/a")
-    assert result[1] == IdentifierDOIPair(item_id="item2", doi="not a doi")
-    assert result[2] == IdentifierDOIPair(
-        item_id="item3", doi="https://doi.org/10.1000/A"
-    )
-    assert result[3] == IdentifierDOIPair(item_id="item4", doi="10.1000/b")
-
-
-def test_read_identifiers_strips_and_skips_blank_lines(tmp_path: Path):
-    path = tmp_path / "dois.tsv"
-    path.write_text("  item1 \t  10.1000/a  \n\n   \n \t \nitem2\t10.1000/b\r\n")
-
-    assert read_identifiers(path) == [
-        IdentifierDOIPair(item_id="item1", doi="10.1000/a"),
-        IdentifierDOIPair(item_id="item2", doi="10.1000/b"),
-    ], "should strip whitespace and skip blank lines"
-
-
-@pytest.mark.parametrize("line", ["item1\t", "item1\t   ", "item1"])
-def test_read_identifiers_keeps_rows_with_missing_doi(tmp_path: Path, line: str):
-    path = tmp_path / "dois.tsv"
-    path.write_text(f"item0\t10.1000/a\n{line}\n")
-
-    assert read_identifiers(path) == [
-        IdentifierDOIPair(item_id="item0", doi="10.1000/a"),
-        IdentifierDOIPair(item_id="item1", doi=""),
-    ], "should keep a row with a missing DOI so it is reported as invalid"
-
-
-def test_read_identifiers_keeps_rows_with_missing_item_id(tmp_path: Path):
-    path = tmp_path / "dois.tsv"
-    path.write_text("\t10.1000/a\n")
-
-    assert read_identifiers(path) == [
-        IdentifierDOIPair(item_id="", doi="10.1000/a")
-    ], "should keep a row with a missing item ID"
-
-
-def test_read_identifiers_ignores_byte_order_mark(tmp_path: Path):
-    path = tmp_path / "dois.tsv"
-    path.write_text("\ufeffitem1\t10.1000/a\nitem2\t10.1000/b\n", encoding="utf-8")
-    assert read_identifiers(path) == [
-        IdentifierDOIPair(item_id="item1", doi="10.1000/a"),
-        IdentifierDOIPair(item_id="item2", doi="10.1000/b"),
-    ], "should ignore a leading byte order mark"
-
-
-def test_read_identifiers_keeps_duplicates_and_invalid_lines(tmp_path: Path):
-    test_doi_list = ["10.1000/a", "not a doi", "10.1000/a"]
-    identifier_file = editable_input_file(tmp_path, test_doi_list)
-    assert read_identifiers(identifier_file) == [
-        IdentifierDOIPair(item_id="item1", doi="10.1000/a"),
-        IdentifierDOIPair(item_id="item2", doi="not a doi"),
-        IdentifierDOIPair(item_id="item3", doi="10.1000/a"),
-    ], "should keep duplicates and invalid lines"
-
-
-@pytest.mark.parametrize("content", ["", "\n  \n"])
-def test_read_identifiers_rejects_file_without_dois(tmp_path: Path, content: str):
-    path = tmp_path / "dois.tsv"
-    path.write_text(content)
-
-    with pytest.raises(InputFileError, match="No identifiers found in input file"):
-        read_identifiers(path)
-
-
-def test_read_identifiers_rejects_missing_file(tmp_path: Path):
-    with pytest.raises(InputFileError, match="Cannot read input file"):
-        read_identifiers(tmp_path / "missing.tsv")
-
-
-def test_read_identifiers_rejects_non_utf8_file(tmp_path: Path):
-    identifier_file = editable_input_file(tmp_path, ["bad"])
-    identifier_file.write_bytes(b"\xff\xfe\x00bad")
-
-    with pytest.raises(InputFileError, match="Cannot read input file"):
-        read_identifiers(identifier_file)
 
 
 @pytest.mark.usefixtures("cli_fetcher_with_pdf")
@@ -227,9 +115,18 @@ def test_main_writes_results_for_every_input(
     assert [
         result.input_doi for result in results
     ] == input_dois, "results should be in the same order as the input DOIs"
+    assert [result.input_id for result in results] == [
+        "item1",
+        "item2",
+        "item3",
+        "item4",
+    ], "each result should keep the item ID from its own input row"
     assert [
         result.status for result in results
     ] == expected_result_status, "results should have the expected statuses"
+    assert (
+        results[0].path == results[2].path
+    ), "item IDs with the same DOI should both point to the one PDF fetched"
 
     fetched_paths = [
         result.path for result in results if result.status == Status.FETCHED
@@ -259,63 +156,9 @@ def test_main_writes_csv_results_file(input_file: Path, tmp_path: Path):
     ), "results should be a CSV file"
 
 
-def fetched_at(path: Path) -> PipelineResult:
-    return PipelineResult(
-        index=0,
-        input_id="item-0",
-        input_doi="10.1000/a",
-        status=Status.FETCHED,
-        path=path,
-    )
-
-
-def test_relative_pdf_path_is_relative_to_output_dir(tmp_path: Path):
-    output = tmp_path / "out"
-    result = fetched_at(output / PDF_DIR_NAME / "abc.pdf")
-
-    assert (
-        relative_pdf_path(result, output).path == Path(PDF_DIR_NAME) / "abc.pdf"
-    ), "should strip the output directory and keep the rest of the path"
-
-
-def test_relative_pdf_path_keeps_nested_directories(tmp_path: Path):
-    output = tmp_path / "out"
-    result = fetched_at(output / PDF_DIR_NAME / "nested" / "abc.pdf")
-
-    assert (
-        relative_pdf_path(result, output).path
-        == Path(PDF_DIR_NAME) / "nested" / "abc.pdf"
-    ), "should keep any directories below the output directory"
-
-
-def test_relative_pdf_path_handles_relative_output_and_absolute_pdf(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-):
-    monkeypatch.chdir(tmp_path)
-    result = fetched_at(tmp_path / "out" / PDF_DIR_NAME / "abc.pdf")
-
-    assert (
-        relative_pdf_path(result, Path("out")).path == Path(PDF_DIR_NAME) / "abc.pdf"
-    ), "should resolve both paths before comparing them"
-
-
-def test_relative_pdf_path_rejects_pdf_outside_output_dir(tmp_path: Path):
-    result = fetched_at(tmp_path / "elsewhere" / "abc.pdf")
-
-    with pytest.raises(PDFPathError, match="is not inside the output directory"):
-        relative_pdf_path(result, tmp_path / "out")
-
-
-def test_relative_pdf_path_leaves_results_without_path_unchanged(tmp_path: Path):
-    result = PipelineResult(
-        index=0, input_id="item-0", input_doi="10.1000/a", status=Status.NOT_FOUND
-    )
-
-    assert relative_pdf_path(result, tmp_path) is result
-
-
 def test_main_fails_when_pdf_is_outside_output_dir(
     test_settings: PipelineSettings,
+    fetched_at: Callable[[Path], PipelineResult],
     mocker: MockerFixture,
     test_fetcher: FullTextBatchFetcher,
     input_file: Path,
