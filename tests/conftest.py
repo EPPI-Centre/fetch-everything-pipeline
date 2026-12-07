@@ -1,6 +1,6 @@
 """Define test configuration and fixtures."""
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import BinaryIO
 
@@ -171,3 +171,32 @@ def results() -> list[PipelineResult]:
             error="403",
         ),
     ]
+
+
+@pytest.fixture
+def fetched_at() -> Callable[[Path], PipelineResult]:
+    def make_result(path: Path) -> PipelineResult:
+        return PipelineResult(
+            index=0,
+            input_id="item-0",
+            input_doi="10.1000/a",
+            status=Status.FETCHED,
+            path=path,
+        )
+
+    return make_result
+
+
+@pytest.fixture
+def input_file(tmp_path: Path) -> Path:
+    path = tmp_path / "dois.tsv"
+
+    test_identifier_content = [
+        "item1\t10.1000/a",
+        "item2\tnot a doi",
+        "item3\thttps://doi.org/10.1000/A",
+        "item4\t10.1000/b",
+    ]
+    path.write_text("\n".join(test_identifier_content) + "\n")
+
+    return path
