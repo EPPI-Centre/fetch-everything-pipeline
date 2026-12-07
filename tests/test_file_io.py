@@ -104,7 +104,7 @@ def test_read_identifiers_skips_header_row(
 
     assert read_identifiers(path) == [
         IdentifierDOIPair(item_id="item1", doi="10.1000/a")
-    ], "should skip a first row whose DOI column isn't a DOI"
+    ], "should skip a first row with recognised header labels"
     assert "Skipping header row" in caplog.text, "should warn about the header"
 
 
@@ -377,3 +377,31 @@ def test_read_rejects_unterminated_quote(tmp_path: Path, results: list[PipelineR
 def test_read_reports_missing_file(tmp_path: Path):
     with pytest.raises(ResultsProcessingError, match="Failed to read"):
         read_results(tmp_path / "missing.csv")
+
+
+def test_read_identifiers_ignores_extra_columns(
+    tmp_path: Path,
+):
+    path = tmp_path / "identifiers.csv"
+    test_item_id = "item-0"
+    test_doi = "10.1000/ABCDEF"
+    test_extra = "ignored-content"
+    test_header_row = "item_id\tdoi\textra"
+    test_row = f"{test_item_id}\t{test_doi}\t{test_extra}"
+    path.write_text(f"{test_header_row}\n{test_row}\n", encoding="utf-8")
+    identifiers = read_identifiers(path)
+    assert identifiers == [
+        IdentifierDOIPair(item_id=test_item_id, doi=test_doi)
+    ], "Expect to see a single identifier ignoring extra columns"
+
+
+def test_read_identifiers_invalid_doi_in_first_data_row_retained(tmp_path: Path):
+    path = tmp_path / "identifiers.csv"
+    test_item_id = "item-0"
+    test_invalid_doi = "10.123.456"
+    test_row = f"{test_item_id}\t{test_invalid_doi}"
+    path.write_text(f"{test_row}\n", encoding="utf-8")
+    identifiers = read_identifiers(path)
+    assert identifiers == [
+        IdentifierDOIPair(item_id=test_item_id, doi=test_invalid_doi)
+    ], "Expect to retain invalid DOI in the first data row"
