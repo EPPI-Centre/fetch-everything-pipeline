@@ -12,6 +12,7 @@ from loguru import logger
 from pytest_mock import MockerFixture, MockType
 
 from fetch_everything_pipeline.fetch import build_fetcher
+from fetch_everything_pipeline.file_io import write_results
 from fetch_everything_pipeline.models import (
     PipelineResult,
     Status,
@@ -171,6 +172,13 @@ def results() -> list[PipelineResult]:
             error="403",
         ),
     ]
+
+
+@pytest.fixture
+def temp_results_file(tmp_path: Path, results: list[PipelineResult]) -> Path:
+    path = tmp_path / "results.csv"
+    write_results(results[:2], path)
+    return path
 
 
 @pytest.fixture
