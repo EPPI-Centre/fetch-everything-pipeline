@@ -64,6 +64,7 @@ async def test_fetch_fulltexts_one_result_per_input_in_input_order(
 
     assert [r.index for r in results] == [0, 1, 2, 3, 4]
     assert [r.input_doi for r in results] == [i.doi for i in identifiers]
+    assert [r.input_id for r in results] == [i.item_id for i in identifiers]
     assert [r.status for r in results] == [
         Status.FETCHED,
         Status.INVALID_DOI,
