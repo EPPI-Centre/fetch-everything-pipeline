@@ -1,6 +1,6 @@
 """Define test configuration and fixtures."""
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import BinaryIO
 
@@ -142,15 +142,19 @@ def results() -> list[PipelineResult]:
     return [
         PipelineResult(
             index=0,
+            input_id="item-0",
             input_doi="https://doi.org/10.1000/ABC",
             normalised_doi="10.1000/abc",
             status=Status.FETCHED,
             source=ExternalAPI.OPENALEX,
             path=Path("out/pdfs/abc.pdf"),
         ),
-        PipelineResult(index=1, input_doi="not a doi", status=Status.INVALID_DOI),
+        PipelineResult(
+            index=1, input_id="item-1", input_doi="not a doi", status=Status.INVALID_DOI
+        ),
         PipelineResult(
             index=2,
+            input_id="item-2",
             input_doi="10.1000/xyz",
             normalised_doi="10.1000/xyz",
             status=Status.ERROR,
@@ -158,6 +162,7 @@ def results() -> list[PipelineResult]:
         ),
         PipelineResult(
             index=3,
+            input_id="item-3",
             input_doi="10.1000/abc",
             normalised_doi="10.1000/abc",
             status=Status.UPLOAD_FAILED,
@@ -166,3 +171,32 @@ def results() -> list[PipelineResult]:
             error="403",
         ),
     ]
+
+
+@pytest.fixture
+def fetched_at() -> Callable[[Path], PipelineResult]:
+    def make_result(path: Path) -> PipelineResult:
+        return PipelineResult(
+            index=0,
+            input_id="item-0",
+            input_doi="10.1000/a",
+            status=Status.FETCHED,
+            path=path,
+        )
+
+    return make_result
+
+
+@pytest.fixture
+def input_file(tmp_path: Path) -> Path:
+    path = tmp_path / "dois.tsv"
+
+    test_identifier_content = [
+        "item1\t10.1000/a",
+        "item2\tnot a doi",
+        "item3\thttps://doi.org/10.1000/A",
+        "item4\t10.1000/b",
+    ]
+    path.write_text("\n".join(test_identifier_content) + "\n")
+
+    return path
