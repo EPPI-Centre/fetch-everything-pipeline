@@ -122,6 +122,9 @@ def read_identifiers(input_file_path: Path) -> list[IdentifierDOIPair]:
     Fields are handled literally, quote characters included.
     A leading byte order mark is ignored if present for Windows users.
 
+    A file with no tabs at all is rejected, as it is almost certainly not
+    tab-separated (e.g. an editor replaced the tabs with spaces).
+
     Args:
         input_file_path (Path): Path of the input file.
 
@@ -130,7 +133,8 @@ def read_identifiers(input_file_path: Path) -> list[IdentifierDOIPair]:
             in the file. Duplicates and invalid DOIs are preserved.
 
     Raises:
-        InputFileError: If the file can't be read or holds no identifiers.
+        InputFileError: If the file can't be read, holds no identifiers, or
+            has no tabs.
 
     """
     try:
@@ -144,6 +148,12 @@ def read_identifiers(input_file_path: Path) -> list[IdentifierDOIPair]:
     identifier_doi_pairs = parse_file_contents(lines, input_file_path)
     if not identifier_doi_pairs:
         error_message = f"No identifiers found in input file {input_file_path}"
+        raise InputFileError(error_message)
+    if not any(len(line) > 1 for line in lines):
+        error_message = (
+            f"No tabs found in input file {input_file_path}: item IDs and DOIs must "
+            "be separated by a tab."
+        )
         raise InputFileError(error_message)
     return identifier_doi_pairs
 

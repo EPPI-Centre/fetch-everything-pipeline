@@ -118,6 +118,14 @@ def test_read_identifiers_rejects_file_with_only_header(tmp_path: Path):
         read_identifiers(path)
 
 
+def test_read_identifiers_rejects_file_without_tabs(tmp_path: Path):
+    path = tmp_path / "dois.tsv"
+    path.write_text("item1  10.1000/a\nitem2  10.1000/b\n")
+
+    with pytest.raises(InputFileError, match="No tabs found in input file"):
+        read_identifiers(path)
+
+
 def test_read_identifiers_reads_quotes_literally(tmp_path: Path):
     path = tmp_path / "dois.tsv"
     path.write_text('item1\t10.1000/a\n"item2"\t10.1000/"b"\n')
