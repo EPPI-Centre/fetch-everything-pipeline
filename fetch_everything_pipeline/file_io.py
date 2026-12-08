@@ -137,7 +137,7 @@ def read_identifiers(input_file_path: Path) -> list[IdentifierDOIPair]:
         with input_file_path.open(encoding="utf-8-sig") as f:
             reader = csv.reader(f, delimiter="\t", quoting=csv.QUOTE_NONE)
             lines = list(reader)
-    except (OSError, UnicodeDecodeError) as read_error:
+    except (OSError, UnicodeDecodeError, csv.Error) as read_error:
         error_message = f"Cannot read input file {input_file_path}: {read_error}"
         raise InputFileError(error_message) from read_error
 

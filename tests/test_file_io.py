@@ -169,6 +169,17 @@ def test_read_identifiers_rejects_non_utf8_file(tmp_path: Path):
         read_identifiers(path)
 
 
+def test_read_identifiers_handles_field_excess_size_limit(tmp_path: Path):
+    path = tmp_path / "dois.tsv"
+    max_field_limit = 131072
+    long_item_id = "item" * max_field_limit
+    doi = "10.1000/"
+    path.write_text(f"{long_item_id}\t{doi}\n")
+
+    with pytest.raises(InputFileError, match="Cannot read input file"):
+        read_identifiers(path)
+
+
 def test_relative_pdf_path_is_relative_to_output_dir(
     tmp_path: Path, fetched_at: Callable[[Path], PipelineResult]
 ):
