@@ -85,11 +85,24 @@ def parse_args(input_args: Sequence[str] | None) -> argparse.Namespace:
         SystemExit: If the arguments are invalid, or `--help` is given.
 
     """
+    parser_description = (
+        "Fetch full-text PDFs for a tab-separated file "
+        "of item IDs and DOIs, one pair per row."
+    )
+    input_arg_description = (
+        "Input identifiers file containing one tab-separated "
+        "item ID and DOI pair per line."
+    )
     parser = argparse.ArgumentParser(
         prog="fetch-pipeline",
-        description="Fetch full-text PDFs for a file of DOIs, one per line.",
+        description=parser_description,
     )
-    parser.add_argument("--input", type=Path, required=True, help="DOI file.")
+    parser.add_argument(
+        "--input",
+        type=Path,
+        required=True,
+        help=input_arg_description,
+    )
     parser.add_argument(
         "--output",
         type=Path,
