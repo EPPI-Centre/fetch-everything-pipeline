@@ -4,6 +4,8 @@ import csv
 from enum import StrEnum, auto
 from pathlib import Path
 
+from far.provider_data_models.generic import ExternalAPI as FARExternalAPIs
+from fer.data_models.generic import ExternalAPI as FERExternalAPIs
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 
@@ -60,7 +62,7 @@ class PipelineResult(BaseModel):
     input_doi: str
     normalised_doi: str | None = None
     status: Status
-    source: str | None = None
+    source: FERExternalAPIs | FARExternalAPIs | None = None
     path: Path | None = None
     blob_name: str | None = None
     abstract: str | None = None

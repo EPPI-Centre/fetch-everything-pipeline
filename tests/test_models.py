@@ -4,7 +4,7 @@ import csv
 from pathlib import Path
 
 import pytest
-from fer.config import ExternalAPI
+from fer.config import ExternalAPI as FERExternalAPI
 from pydantic import ValidationError
 
 from fetch_everything_pipeline.models import (
@@ -50,9 +50,10 @@ def test_serialised_shape(tmp_path: Path, results: list[PipelineResult]):
         "input_doi": "https://doi.org/10.1000/ABC",
         "normalised_doi": "10.1000/abc",
         "status": Status.FETCHED.value,
-        "source": ExternalAPI.OPENALEX.value,
+        "source": FERExternalAPI.OPENALEX,
         "path": str(Path("out/pdfs/abc.pdf")),
         "blob_name": "",
+        "abstract": "",
         "error": "",
     }
     assert second == {
@@ -63,6 +64,7 @@ def test_serialised_shape(tmp_path: Path, results: list[PipelineResult]):
         "source": "",
         "path": "",
         "blob_name": "",
+        "abstract": "",
         "error": "",
     }
 
@@ -194,12 +196,12 @@ def test_rejects_unknown_status():
         PipelineResult(index=0, input_doi="10.1/x", status="lost")
 
 
-@pytest.mark.parametrize("source", list(ExternalAPI))
-def test_accepts_every_external_api_source(source: ExternalAPI):
+@pytest.mark.parametrize("source", list(FERExternalAPI))
+def test_accepts_every_external_api_source(source: FERExternalAPI):
     result = PipelineResult(
-        index=0, input_doi="10.1/x", status=Status.FETCHED, source=source.value
+        index=0, input_doi="10.1/x", status=Status.FETCHED, source=source
     )
-    assert result.source is source
+    assert result.source == source
 
 
 def test_rejects_source_outside_external_api():

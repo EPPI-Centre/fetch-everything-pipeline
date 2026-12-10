@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from fer.config import ExternalAPI
+from fer.data_models.generic import ExternalAPI as FERExternalAPI
 from fer.fetch_fulltext import (
     FullTextBatchFetcher,
     RetrievedFullText,
@@ -19,12 +19,12 @@ from pytest_mock import MockerFixture
 from fetch_everything_pipeline.fetch import (
     FER_FETCH_ERRORS,
     OutputDirectoryError,
+    Status,
     build_fetcher,
     enabled_providers,
     fetch_fulltexts,
     prepare_output_dir,
 )
-from fetch_everything_pipeline.models import Status
 from fetch_everything_pipeline.settings import PipelineSettings
 from tests.fakes import mock_fetch
 
@@ -79,9 +79,9 @@ async def test_fetch_fulltexts_one_result_per_input_in_input_order(
     ]
 
 
-@pytest.mark.parametrize("source", list(ExternalAPI))
+@pytest.mark.parametrize("source", list(FERExternalAPI))
 async def test_fetch_fulltexts_source_passed_through_from_fer(
-    test_fetcher: FullTextBatchFetcher, output_dir: Path, source: ExternalAPI
+    test_fetcher: FullTextBatchFetcher, output_dir: Path, source: FERExternalAPI
 ):
     test_fetcher.get_many_fulltext_pdfs_cycling_apis.side_effect = mock_fetch(
         {"10.1000/a": source.name}
@@ -90,7 +90,7 @@ async def test_fetch_fulltexts_source_passed_through_from_fer(
     [result] = await fetch_fulltexts(["10.1000/a"], output_dir, test_fetcher)
 
     assert result.status is Status.FETCHED
-    assert result.source is source
+    assert result.source == source
     assert result.path is not None
     assert result.path.parent == output_dir
 
@@ -277,8 +277,8 @@ async def test_fetch_fulltexts_rejects_invalid_chunk_size(
 @pytest.mark.parametrize(
     ("failing", "expected"),
     [
-        ({api.name for api in ExternalAPI}, Status.ERROR),
-        ({ExternalAPI.OPENALEX.name}, Status.NOT_FOUND),
+        ({api.name for api in FERExternalAPI}, Status.ERROR),
+        ({FERExternalAPI.OPENALEX.name}, Status.NOT_FOUND),
         (set(), Status.NOT_FOUND),
     ],
     ids=["all-fail", "some-fail", "none-fail"],
@@ -355,26 +355,30 @@ async def test_concurrent_runs_on_shared_fetcher_record_own_failures(
     [
         pytest.param(
             {},
-            [ExternalAPI.OPENALEX, ExternalAPI.CROSSREF, ExternalAPI.UNPAYWALL],
+            [
+                FERExternalAPI.OPENALEX,
+                FERExternalAPI.CROSSREF,
+                FERExternalAPI.UNPAYWALL,
+            ],
             id="scopus-dropped-without-key",
         ),
         pytest.param(
             {"openalex_key": None},
-            [ExternalAPI.CROSSREF, ExternalAPI.UNPAYWALL],
+            [FERExternalAPI.CROSSREF, FERExternalAPI.UNPAYWALL],
             id="openalex-and-scopus-dropped-without-keys",
         ),
         pytest.param(
             {"openalex_key": SecretStr("")},
-            [ExternalAPI.CROSSREF, ExternalAPI.UNPAYWALL],
+            [FERExternalAPI.CROSSREF, FERExternalAPI.UNPAYWALL],
             id="empty-openalex-key-counts-as-missing",
         ),
         pytest.param(
             {"elsevier_scopus_key": SecretStr("scopus-test-key"), "use_scopus": True},
             [
-                ExternalAPI.OPENALEX,
-                ExternalAPI.CROSSREF,
-                ExternalAPI.UNPAYWALL,
-                ExternalAPI.SCOPUS,
+                FERExternalAPI.OPENALEX,
+                FERExternalAPI.CROSSREF,
+                FERExternalAPI.UNPAYWALL,
+                FERExternalAPI.SCOPUS,
             ],
             id="all-providers-in-priority-order",
         ),
@@ -383,12 +387,20 @@ async def test_concurrent_runs_on_shared_fetcher_record_own_failures(
                 "elsevier_scopus_key": SecretStr("scopus-test-key"),
                 "elsevier_scopus_inst_token": SecretStr("scopus-test-token"),
             },
-            [ExternalAPI.OPENALEX, ExternalAPI.CROSSREF, ExternalAPI.UNPAYWALL],
+            [
+                FERExternalAPI.OPENALEX,
+                FERExternalAPI.CROSSREF,
+                FERExternalAPI.UNPAYWALL,
+            ],
             id="scopus-off-by-default-despite-credentials",
         ),
         pytest.param(
             {"use_scopus": True},
-            [ExternalAPI.OPENALEX, ExternalAPI.CROSSREF, ExternalAPI.UNPAYWALL],
+            [
+                FERExternalAPI.OPENALEX,
+                FERExternalAPI.CROSSREF,
+                FERExternalAPI.UNPAYWALL,
+            ],
             id="use-scopus-still-needs-key",
         ),
     ],
@@ -396,7 +408,7 @@ async def test_concurrent_runs_on_shared_fetcher_record_own_failures(
 def test_enabled_providers(
     test_settings: PipelineSettings,
     update: dict[str, Any],
-    expected: list[ExternalAPI],
+    expected: list[FERExternalAPI],
 ):
     fetcher = build_fetcher(test_settings.model_copy(update=update))
 
@@ -406,7 +418,7 @@ def test_enabled_providers(
 def test_build_fetcher_passes_credentials(test_settings: PipelineSettings):
     """Storage settings are unset; building the fetcher must still work."""
     fetcher = build_fetcher(test_settings)
-    openalex = fetcher.all_api_configs["fulltext"][ExternalAPI.OPENALEX.name]
+    openalex = fetcher.all_api_configs["fulltext"][FERExternalAPI.OPENALEX.name]
 
     assert (
         openalex.headers["api_key"] == "openalex-test-key"  # pragma: allowlist secret
@@ -431,12 +443,10 @@ def test_build_fetcher_overrides_fer_wait_times(test_settings: PipelineSettings)
     assert OpenalexFetcher(settings).wait_time_seconds != test_openalex_wait_time
     assert CrossrefFetcher(settings).wait_time_seconds != test_crossref_wait_time
     assert (
-        fetchers[ExternalAPI.OPENALEX.value].wait_time_seconds
-        == test_openalex_wait_time
+        fetchers[FERExternalAPI.OPENALEX].wait_time_seconds == test_openalex_wait_time
     )
     assert (
-        fetchers[ExternalAPI.CROSSREF.value].wait_time_seconds
-        == test_crossref_wait_time
+        fetchers[FERExternalAPI.CROSSREF].wait_time_seconds == test_crossref_wait_time
     )
 
 
