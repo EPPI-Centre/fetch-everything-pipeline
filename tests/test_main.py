@@ -286,7 +286,8 @@ def test_main_uploads_before_writing_results(
     output = tmp_path / "out"
     calls = mocker.Mock()
     calls.attach_mock(
-        mocker.spy(fetch_everything_pipeline, "upload_results"), "upload_results"
+        mocker.spy(fetch_everything_pipeline, "upload_pdf_results"),
+        "upload_pdf_results",
     )
     calls.attach_mock(
         mocker.spy(fetch_everything_pipeline, "write_results"), "write_results"
@@ -296,9 +297,9 @@ def test_main_uploads_before_writing_results(
 
     assert exit_code == 0, "Should return 0 on success"
     assert [name for name, _, _ in calls.mock_calls] == [
-        "upload_results",
+        "upload_pdf_results",
         "write_results",
-    ], "Expect the exact call order to be upload_results followed by write_results"
+    ], "Expect the exact call order to be upload_pdf_results followed by write_results"
     (pdf_bytes, pdf_blob), (manifest_bytes, manifest_blob) = uploaded_files
     results_path = output / RESULTS_FILE_NAME
     first_result = read_results(results_path)[0]
