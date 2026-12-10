@@ -45,7 +45,7 @@ def validate_upload_settings(settings: PipelineSettings) -> None:
         raise UploadConfigurationError(error_message)
 
 
-async def upload_results(
+async def upload_pdf_results(
     results: list[PipelineResult], settings: PipelineSettings
 ) -> list[PipelineResult]:
     """

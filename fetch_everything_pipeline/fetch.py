@@ -49,7 +49,7 @@ class FetchOutcome(BaseModel):
 
     Attributes:
         status: Outcome of the fetch.
-        source: External API that supplied the full text, when fetched.
+        source: External API that supplied the content, when fetched.
         path: Local path of the fetched file, when fetched.
         error: Error message, when the fetch failed.
 
