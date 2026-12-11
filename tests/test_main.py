@@ -324,6 +324,34 @@ def test_main_uploads_before_writing_results(
     ), "Manifest blob should end with the results file name"
 
 
+def test_main_uploads_manifest_only_for_abstract_flag(
+    mocker: MockerFixture,
+    input_file: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.setenv("STORAGE_BLOB_ACCOUNT", "testaccount")
+    monkeypatch.setenv("STORAGE_BLOB_CONTAINER", "testcontainer")
+    output = tmp_path / "out"
+
+    processor = mocker.patch("fetch_everything_pipeline.set_up_processor").return_value
+    processor.abstract_fetcher.get_many_abstracts_cycling_apis.return_value = [
+        {"doi": "10.1000/a", "abstract": "A", "source": "PUBMED"}
+    ]
+    pdf_upload = mocker.patch("fetch_everything_pipeline.upload_pdf_results")
+    manifest_upload = mocker.patch("fetch_everything_pipeline.upload_results_manifest")
+
+    exit_code = main(
+        ["--input", str(input_file), "--output", str(output), "--abstract", "--upload"]
+    )
+
+    assert exit_code == 0, "Expect main to return 0 on success"
+
+    pdf_upload.assert_not_called()
+    manifest_upload.assert_awaited_once()
+    assert output / RESULTS_FILE_NAME in manifest_upload.call_args.args
+
+
 @pytest.mark.usefixtures("cli_fetcher_with_pdf")
 def test_main_writes_results_when_blob_client_cannot_be_created(
     mock_blob_client: MockType,
@@ -887,6 +915,56 @@ def test_abstract_fetch_chunk_size_zero(
 
     with pytest.raises(ValueError, match="chunk_size must be at least 1"):
         abstract_fetch(test_settings, test_input_args, test_dois)
+
+
+def test_abstract_fetch_maps_duplicate_and_normalised_responses(
+    tmp_path: Path, mocker: MockerFixture, test_settings: PipelineSettings
+):
+    test_dois = ["10.1000/a", "10.1000/b", "https://doi.org/10.1000/A"]
+
+    test_args = parse_args(["--input", "input", "--output", str(tmp_path / "out")])
+
+    processor = mocker.patch("fetch_everything_pipeline.set_up_processor").return_value
+    mock_fetch = processor.abstract_fetcher.get_many_abstracts_cycling_apis
+    mock_fetch.return_value = [
+        {"doi": "10.1000/b", "abstract": "B", "source": "PUBMED"},
+        {"doi": "10.1000/A", "abstract": "A", "source": "CROSSREF"},
+    ]
+    results = abstract_fetch(test_settings, test_args, test_dois)
+
+    mock_fetch.assert_called_once_with(test_dois[:2])
+    assert [result.input_doi for result in results] == test_dois
+    assert [result.abstract for result in results] == ["A", "B", "A"]
+    assert [result.source for result in results] == [
+        AbstractAPI.CROSSREF,
+        AbstractAPI.PUBMED,
+        AbstractAPI.CROSSREF,
+    ]
+
+
+def test_abstract_fetch_marks_duplicates_on_chunk_failure(
+    tmp_path: Path,
+    mocker: MockerFixture,
+    test_settings: PipelineSettings,
+):
+    doi_with_url = "https://doi.org/10.1000/A"
+    doi_without_url = "10.1000/a"
+    test_dois = [doi_without_url, doi_with_url]
+
+    test_args = parse_args(["--input", "input", "--output", str(tmp_path / "out")])
+
+    processor = mocker.patch("fetch_everything_pipeline.set_up_processor").return_value
+    mock_fetch = processor.abstract_fetcher.get_many_abstracts_cycling_apis
+    mock_fetch.side_effect = JSONDecodeError("Chunk failure", "", 0)
+
+    results = abstract_fetch(test_settings, test_args, test_dois)
+
+    mock_fetch.assert_called_once_with([doi_without_url])
+    assert [result.input_doi for result in results] == test_dois
+    assert [result.status for result in results] == [Status.ERROR, Status.ERROR]
+    assert all(
+        result.error and "JSON decode error" in result.error for result in results
+    )
 
 
 def test_main_round_trip_with_abstract(
