@@ -649,10 +649,12 @@ def test_abstract_fetch_success(
         result.status == Status.FETCHED for result in results
     ), "Expect all successfully retrieved abstracts to pick up a FETCHED status."
     assert all(
-        "successfully retrieved" in result.abstract
-        for result in results
-        if result.abstract is not None
-    ), "Expect all abstracts to contain the value given in the mock."
+        result.abstract is not None for result in results
+    ), "Expect all abstracts to be non-None."
+    assert [result.abstract for result in results] == [
+        "A successfully retrieved abstract",
+        "B successfully retrieved abstract",
+    ], "Expect all abstracts to contain the value given in the mock."
 
 
 def test_abstract_fetch_partial_success(
