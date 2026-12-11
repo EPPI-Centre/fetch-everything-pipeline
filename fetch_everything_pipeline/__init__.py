@@ -249,7 +249,9 @@ def abstract_fetch(
                 )
             )
         except JSONDecodeError as json_error:
-            logger.error(f"Failed to decode JSON response: {json_error}")
+            logger.error(
+                f"Bad JSON response for chunk starting at index {start}: {json_error}"
+            )
             for study in chunk:
                 failed_studies.add(study.uid)
                 results.extend(
