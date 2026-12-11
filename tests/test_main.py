@@ -885,3 +885,39 @@ def test_abstract_fetch_chunk_size_zero(
 
     with pytest.raises(ValueError, match="chunk_size must be at least 1"):
         abstract_fetch(test_settings, test_input_args, test_dois)
+
+
+def test_main_round_trip_with_abstract(
+    tmp_path: Path,
+    mocker: MockerFixture,
+    test_settings: PipelineSettings,
+):
+    test_dois = ["10.1000/a"]
+
+    input_file = tmp_path / "input"
+    input_file.write_text("\n".join(test_dois))
+    output = tmp_path / "out"
+    test_abstract = 'A "quoted" abstract,\nwith a second line.'
+    test_input_args = [
+        "--input",
+        str(input_file),
+        "--output",
+        str(output),
+        "--abstract",
+    ]
+
+    mock_processor_set_up = mocker.patch("fetch_everything_pipeline.set_up_processor")
+    mock_processor_set_up.return_value.abstract_fetcher.get_many_abstracts_cycling_apis.return_value = [
+        {
+            "doi": test_dois[0],
+            "abstract": test_abstract,
+            "source": "PUBMED",
+        }
+    ]
+
+    assert main(test_input_args) == 0
+    [result] = read_results(output / RESULTS_FILE_NAME)
+    assert result.input_doi == test_dois[0]
+    assert result.status == Status.FETCHED
+    assert result.abstract == test_abstract
+    assert result.source == AbstractAPI.PUBMED
