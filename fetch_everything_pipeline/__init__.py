@@ -4,12 +4,14 @@ import argparse
 import asyncio
 from collections import Counter
 from collections.abc import Sequence
+from json import JSONDecodeError
 from pathlib import Path
 
 from far.local.config import set_up_processor
 from far.provider_data_models.generic import ExternalAPI as AbstractAPI
+from far.utils import VersionInfoNotFoundError as FARVersionInfoNotFoundError
 from far.utils import normalise_doi
-from fer.utils import VersionInfoNotFoundError
+from fer.utils import VersionInfoNotFoundError as FERVersionInfoNotFoundError
 from loguru import logger
 from pydantic import ValidationError
 
@@ -58,7 +60,8 @@ MAIN_ERRORS: tuple[type[Exception], ...] = (
     PDFPathError,
     SettingsLoadError,
     ValidationError,
-    VersionInfoNotFoundError,
+    FARVersionInfoNotFoundError,
+    FERVersionInfoNotFoundError,
     OutputDirectoryError,
     ResultsProcessingError,
     UploadConfigurationError,
@@ -235,14 +238,30 @@ def abstract_fetch(
     studies = prepared_dois.studies.studies
     results: list[PipelineResult] = list(prepared_dois.invalid)
     responses: list[dict] = []
+    failed_studies = set()
 
     for start in range(0, len(studies), chunk_size):
         chunk = studies[start : start + chunk_size]
-        responses.extend(
-            processor.abstract_fetcher.get_many_abstracts_cycling_apis(
-                [study.doi.identifier for study in chunk]
+        try:
+            responses.extend(
+                processor.abstract_fetcher.get_many_abstracts_cycling_apis(
+                    [study.doi.identifier for study in chunk]
+                )
             )
-        )
+        except JSONDecodeError as json_error:
+            logger.error(f"Failed to decode JSON response: {json_error}")
+            for study in chunk:
+                failed_studies.add(study.uid)
+                results.extend(
+                    PipelineResult(
+                        index=index,
+                        input_doi=dois[index],
+                        normalised_doi=study.doi.identifier,
+                        status=Status.ERROR,
+                        error=f"JSON decode error: {json_error}",
+                    )
+                    for index in prepared_dois.input_indices[study.uid]
+                )
 
     found = {
         normalise_doi(response["doi"]): response
@@ -251,6 +270,8 @@ def abstract_fetch(
     }
 
     for study in studies:
+        if study.uid in failed_studies:
+            continue
         response = found.get(normalise_doi(study.doi.identifier), {})
         results.extend(
             PipelineResult(
