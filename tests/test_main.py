@@ -1,5 +1,6 @@
 """Define tests for the steering code."""
 
+from json import JSONDecodeError
 from pathlib import Path
 
 import pytest
@@ -11,8 +12,10 @@ import fetch_everything_pipeline
 from fetch_everything_pipeline import (
     PDF_DIR_NAME,
     RESULTS_FILE_NAME,
+    AbstractAPI,
     InputFileError,
     PDFPathError,
+    abstract_fetch,
     log_summary,
     main,
     parse_args,
@@ -286,7 +289,8 @@ def test_main_uploads_before_writing_results(
     output = tmp_path / "out"
     calls = mocker.Mock()
     calls.attach_mock(
-        mocker.spy(fetch_everything_pipeline, "upload_results"), "upload_results"
+        mocker.spy(fetch_everything_pipeline, "upload_pdf_results"),
+        "upload_pdf_results",
     )
     calls.attach_mock(
         mocker.spy(fetch_everything_pipeline, "write_results"), "write_results"
@@ -296,9 +300,9 @@ def test_main_uploads_before_writing_results(
 
     assert exit_code == 0, "Should return 0 on success"
     assert [name for name, _, _ in calls.mock_calls] == [
-        "upload_results",
+        "upload_pdf_results",
         "write_results",
-    ], "Expect the exact call order to be upload_results followed by write_results"
+    ], "Expect the exact call order to be upload_pdf_results followed by write_results"
     (pdf_bytes, pdf_blob), (manifest_bytes, manifest_blob) = uploaded_files
     results_path = output / RESULTS_FILE_NAME
     first_result = read_results(results_path)[0]
@@ -318,6 +322,34 @@ def test_main_uploads_before_writing_results(
     assert manifest_blob.endswith(
         f"/{RESULTS_FILE_NAME}"
     ), "Manifest blob should end with the results file name"
+
+
+def test_main_uploads_manifest_only_for_abstract_flag(
+    mocker: MockerFixture,
+    input_file: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.setenv("STORAGE_BLOB_ACCOUNT", "testaccount")
+    monkeypatch.setenv("STORAGE_BLOB_CONTAINER", "testcontainer")
+    output = tmp_path / "out"
+
+    processor = mocker.patch("fetch_everything_pipeline.set_up_processor").return_value
+    processor.abstract_fetcher.get_many_abstracts_cycling_apis.return_value = [
+        {"doi": "10.1000/a", "abstract": "A", "source": "PUBMED"}
+    ]
+    pdf_upload = mocker.patch("fetch_everything_pipeline.upload_pdf_results")
+    manifest_upload = mocker.patch("fetch_everything_pipeline.upload_results_manifest")
+
+    exit_code = main(
+        ["--input", str(input_file), "--output", str(output), "--abstract", "--upload"]
+    )
+
+    assert exit_code == 0, "Expect main to return 0 on success"
+
+    pdf_upload.assert_not_called()
+    manifest_upload.assert_awaited_once()
+    assert output / RESULTS_FILE_NAME in manifest_upload.call_args.args
 
 
 @pytest.mark.usefixtures("cli_fetcher_with_pdf")
@@ -608,3 +640,364 @@ def test_log_summary_counts_every_status(
         f"error: {number_of_error}",
         f"upload_failed: {number_of_upload_failed}",
     ]
+
+
+def test_abstract_fetch_success(
+    tmp_path: Path,
+    mocker: MockerFixture,
+    test_settings: PipelineSettings,
+):
+    output = tmp_path / "out"
+
+    test_doi_list = ["10.1000/a", "10.1000/b"]
+
+    test_input_args = parse_args(
+        ["--input", str(tmp_path / "input"), "--output", str(output), "--abstract"]
+    )
+    processor = mocker.patch("fetch_everything_pipeline.set_up_processor").return_value
+    mock_abstract_fetch = processor.abstract_fetcher.get_many_abstracts_cycling_apis
+    mock_abstract_fetch.return_value = [
+        {
+            "doi": "10.1000/a",
+            "abstract": "A successfully retrieved abstract",
+            "source": "CROSSREF",
+        },
+        {
+            "doi": "10.1000/b",
+            "abstract": "B successfully retrieved abstract",
+            "source": "PUBMED",
+        },
+    ]
+
+    results = abstract_fetch(test_settings, test_input_args, test_doi_list)
+
+    mock_abstract_fetch.assert_called_once_with(test_doi_list)
+
+    assert all(
+        result.status == Status.FETCHED for result in results
+    ), "Expect all successfully retrieved abstracts to pick up a FETCHED status."
+    assert all(
+        result.abstract is not None for result in results
+    ), "Expect all abstracts to be non-None."
+    assert [result.abstract for result in results] == [
+        "A successfully retrieved abstract",
+        "B successfully retrieved abstract",
+    ], "Expect all abstracts to contain the value given in the mock."
+
+
+def test_abstract_fetch_partial_success(
+    tmp_path: Path,
+    mocker: MockerFixture,
+    test_settings: PipelineSettings,
+):
+    output = tmp_path / "out"
+
+    test_doi_list = ["10.1000/a", "10.1000/b"]
+
+    test_input_args = parse_args(
+        ["--input", str(tmp_path / "input"), "--output", str(output), "--abstract"]
+    )
+    processor = mocker.patch("fetch_everything_pipeline.set_up_processor").return_value
+    mock_abstract_fetch = processor.abstract_fetcher.get_many_abstracts_cycling_apis
+    mock_abstract_fetch.return_value = [
+        {
+            "doi": "10.1000/a",
+            "abstract": "A successfully retrieved abstract",
+            "source": "CROSSREF",
+        },
+        {"doi": "10.1000/b", "abstract": None, "source": "PUBMED"},
+    ]
+
+    results = abstract_fetch(test_settings, test_input_args, test_doi_list)
+
+    mock_abstract_fetch.assert_called_once_with(test_doi_list)
+
+    assert (
+        results[0].status == Status.FETCHED
+    ), "Expect at least one successfully retrieved abstract to pick up a FETCHED status."
+    assert (
+        results[1].status == Status.NOT_FOUND
+    ), "Expect at least one failed abstract to pick up a NOT_FOUND status."
+
+
+def test_abstract_fetch_json_decode_error(
+    tmp_path: Path,
+    mocker: MockerFixture,
+    test_settings: PipelineSettings,
+):
+    output = tmp_path / "out"
+
+    test_doi_list = ["10.1000/a"]
+
+    test_input_args = parse_args(
+        ["--input", str(tmp_path / "input"), "--output", str(output), "--abstract"]
+    )
+    processor = mocker.patch("fetch_everything_pipeline.set_up_processor").return_value
+    mock_abstract_fetch = processor.abstract_fetcher.get_many_abstracts_cycling_apis
+    mock_abstract_fetch.side_effect = JSONDecodeError("Mock JSON decode error", "", 0)
+
+    results = abstract_fetch(test_settings, test_input_args, test_doi_list)
+
+    mock_abstract_fetch.assert_called_once_with(test_doi_list)
+
+    assert (
+        results[0].status == Status.ERROR
+    ), "Expect a JSON decode error to pick up an ERROR status."
+
+
+def test_abstract_fetch_mixed_valid_invalid_dois(
+    tmp_path: Path,
+    mocker: MockerFixture,
+    test_settings: PipelineSettings,
+):
+    output = tmp_path / "out"
+    test_dois = ["10.1000/a", "not-a-real-doi"]
+
+    test_input_args = parse_args(
+        ["--input", str(tmp_path / "input"), "--output", str(output), "--abstract"]
+    )
+    processor = mocker.patch("fetch_everything_pipeline.set_up_processor").return_value
+    mock_abstract_fetch = processor.abstract_fetcher.get_many_abstracts_cycling_apis
+    mock_abstract_fetch.return_value = [
+        {
+            "doi": "10.1000/a",
+            "abstract": "A successfully retrieved abstract",
+            "source": "CROSSREF",
+        },
+    ]
+
+    results = abstract_fetch(test_settings, test_input_args, test_dois)
+
+    mock_abstract_fetch.assert_called_once_with(test_dois[0:1])
+
+    assert (
+        results[0].status == Status.FETCHED
+    ), "Expect a successfully retrieved abstract to pick up a FETCHED status."
+    assert (
+        results[1].status == Status.INVALID_DOI
+    ), "Expect an invalid DOI to pick up an INVALID_DOI status."
+
+
+def test_abstract_fetch_multiple_chunks_with_failures(
+    tmp_path: Path,
+    mocker: MockerFixture,
+    test_settings: PipelineSettings,
+):
+    output = tmp_path / "out"
+    test_dois = [
+        "10.1000/a",
+        "10.1000/b",
+        "10.1000/c",
+        "10.1000/d",
+        "10.1000/e",
+        "10.1000/f",
+    ]
+
+    test_input_args = parse_args(
+        [
+            "--input",
+            str(tmp_path / "input"),
+            "--output",
+            str(output),
+            "--abstract",
+            "--chunk-size",
+            str(2),
+        ]
+    )
+    processor = mocker.patch("fetch_everything_pipeline.set_up_processor").return_value
+    mock_abstract_fetch = processor.abstract_fetcher.get_many_abstracts_cycling_apis
+    mock_abstract_fetch.side_effect = [
+        [
+            {
+                "doi": test_dois[0],
+                "abstract": "A successfully retrieved abstract",
+                "source": "CROSSREF",
+            },
+            {
+                "doi": test_dois[1],
+                "abstract": "Another successfully retrieved abstract",
+                "source": "CROSSREF",
+            },
+        ],
+        JSONDecodeError("Mock JSON decode error", "", 0),
+        [
+            {
+                "doi": test_dois[4],
+                "abstract": "Another successfully retrieved abstract",
+                "source": "CROSSREF",
+            },
+            {
+                "doi": test_dois[5],
+                "abstract": "Another successfully retrieved abstract",
+                "source": "CROSSREF",
+            },
+        ],
+    ]
+
+    results = abstract_fetch(test_settings, test_input_args, test_dois)
+
+    assert [
+        result.input_doi for result in results
+    ] == test_dois, "Expect the input DOIs to match the test DOIs."
+
+    assert (
+        [result.status for result in results]
+        == [
+            Status.FETCHED,
+            Status.FETCHED,
+            Status.ERROR,
+            Status.ERROR,
+            Status.FETCHED,
+            Status.FETCHED,
+        ]
+    ), "Expect the first chunk to fetch, the second chunk to fail, and the third chunk to fetch successfully."
+
+
+@pytest.mark.parametrize("use_scopus", [True, False])
+def test_abstract_fetch_provider_respects_scopus_toggle(
+    tmp_path: Path,
+    mocker: MockerFixture,
+    test_settings: PipelineSettings,
+    *,
+    use_scopus: bool,
+):
+    output = tmp_path / "out"
+    test_dois = ["10.1000/a"]
+
+    test_settings = test_settings.model_copy(update={"use_scopus": use_scopus})
+    test_input_args = parse_args(
+        ["--input", str(tmp_path / "input"), "--output", str(output), "--abstract"]
+    )
+    mock_processor_set_up = mocker.patch("fetch_everything_pipeline.set_up_processor")
+    mock_processor_set_up.return_value.abstract_fetcher.get_many_abstracts_cycling_apis.return_value = []
+
+    abstract_fetch(test_settings, test_input_args, test_dois)
+
+    expected = None if use_scopus else [AbstractAPI.SCOPUS]
+    mock_processor_set_up.assert_called_once_with(test_settings, expected)
+
+
+def test_abstract_fetch_all_invalid_dois(
+    tmp_path: Path,
+    mocker: MockerFixture,
+    test_settings: PipelineSettings,
+):
+    output = tmp_path / "out"
+    test_dois = ["an-invalid-doi", "another-invalid-doi"]
+
+    test_input_args = parse_args(
+        ["--input", str(tmp_path / "input"), "--output", str(output), "--abstract"]
+    )
+    processor = mocker.patch("fetch_everything_pipeline.set_up_processor").return_value
+    processor.abstract_fetcher.get_many_abstracts_cycling_apis.return_value = []
+
+    results = abstract_fetch(test_settings, test_input_args, test_dois)
+
+    assert all(
+        result.status == Status.INVALID_DOI for result in results
+    ), "Expect all invalid DOIs to result in INVALID_DOI status."
+    processor.abstract_fetcher.get_many_abstracts_cycling_apis.assert_not_called()
+
+
+def test_abstract_fetch_chunk_size_zero(
+    tmp_path: Path,
+    mocker: MockerFixture,
+    test_settings: PipelineSettings,
+):
+    output = tmp_path / "out"
+    test_dois = ["10.1000/a", "10.1000/b"]
+
+    test_input_args = parse_args(
+        ["--input", str(tmp_path / "input"), "--output", str(output), "--abstract"]
+    )
+
+    test_input_args.chunk_size = 0
+
+    with pytest.raises(ValueError, match="chunk_size must be at least 1"):
+        abstract_fetch(test_settings, test_input_args, test_dois)
+
+
+def test_abstract_fetch_maps_duplicate_and_normalised_responses(
+    tmp_path: Path, mocker: MockerFixture, test_settings: PipelineSettings
+):
+    test_dois = ["10.1000/a", "10.1000/b", "https://doi.org/10.1000/A"]
+
+    test_args = parse_args(["--input", "input", "--output", str(tmp_path / "out")])
+
+    processor = mocker.patch("fetch_everything_pipeline.set_up_processor").return_value
+    mock_fetch = processor.abstract_fetcher.get_many_abstracts_cycling_apis
+    mock_fetch.return_value = [
+        {"doi": "10.1000/b", "abstract": "B", "source": "PUBMED"},
+        {"doi": "10.1000/A", "abstract": "A", "source": "CROSSREF"},
+    ]
+    results = abstract_fetch(test_settings, test_args, test_dois)
+
+    mock_fetch.assert_called_once_with(test_dois[:2])
+    assert [result.input_doi for result in results] == test_dois
+    assert [result.abstract for result in results] == ["A", "B", "A"]
+    assert [result.source for result in results] == [
+        AbstractAPI.CROSSREF,
+        AbstractAPI.PUBMED,
+        AbstractAPI.CROSSREF,
+    ]
+
+
+def test_abstract_fetch_marks_duplicates_on_chunk_failure(
+    tmp_path: Path,
+    mocker: MockerFixture,
+    test_settings: PipelineSettings,
+):
+    doi_with_url = "https://doi.org/10.1000/A"
+    doi_without_url = "10.1000/a"
+    test_dois = [doi_without_url, doi_with_url]
+
+    test_args = parse_args(["--input", "input", "--output", str(tmp_path / "out")])
+
+    processor = mocker.patch("fetch_everything_pipeline.set_up_processor").return_value
+    mock_fetch = processor.abstract_fetcher.get_many_abstracts_cycling_apis
+    mock_fetch.side_effect = JSONDecodeError("Chunk failure", "", 0)
+
+    results = abstract_fetch(test_settings, test_args, test_dois)
+
+    mock_fetch.assert_called_once_with([doi_without_url])
+    assert [result.input_doi for result in results] == test_dois
+    assert [result.status for result in results] == [Status.ERROR, Status.ERROR]
+    assert all(
+        result.error and "JSON decode error" in result.error for result in results
+    )
+
+
+def test_main_round_trip_with_abstract(
+    tmp_path: Path,
+    mocker: MockerFixture,
+    test_settings: PipelineSettings,
+):
+    test_dois = ["10.1000/a"]
+
+    input_file = tmp_path / "input"
+    input_file.write_text("\n".join(test_dois))
+    output = tmp_path / "out"
+    test_abstract = 'A "quoted" abstract,\nwith a second line.'
+    test_input_args = [
+        "--input",
+        str(input_file),
+        "--output",
+        str(output),
+        "--abstract",
+    ]
+
+    mock_processor_set_up = mocker.patch("fetch_everything_pipeline.set_up_processor")
+    mock_processor_set_up.return_value.abstract_fetcher.get_many_abstracts_cycling_apis.return_value = [
+        {
+            "doi": test_dois[0],
+            "abstract": test_abstract,
+            "source": "PUBMED",
+        }
+    ]
+
+    assert main(test_input_args) == 0
+    [result] = read_results(output / RESULTS_FILE_NAME)
+    assert result.input_doi == test_dois[0]
+    assert result.status == Status.FETCHED
+    assert result.abstract == test_abstract
+    assert result.source == AbstractAPI.PUBMED

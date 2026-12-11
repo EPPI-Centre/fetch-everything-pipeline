@@ -13,7 +13,7 @@ from fetch_everything_pipeline.settings import PipelineSettings
 from fetch_everything_pipeline.upload import (
     ResultsManifestUploadError,
     UploadConfigurationError,
-    upload_results,
+    upload_pdf_results,
     upload_results_manifest,
     validate_upload_settings,
 )
@@ -58,7 +58,7 @@ def test_validate_upload_settings_failure(
         validate_upload_settings(settings)
 
 
-async def test_upload_results_uploads_fetched_files_and_preserves_duplicates(
+async def test_upload_pdf_results_uploads_fetched_files_and_preserves_duplicates(
     mock_blob_client: MockType,
     uploaded_files: list[tuple[bytes, str]],
     test_settings: PipelineSettings,
@@ -71,7 +71,7 @@ async def test_upload_results_uploads_fetched_files_and_preserves_duplicates(
     fetched = fetched_result(0, pdf_path)
     duplicate = fetched.model_copy(update={"index": 2, "input_doi": "doi:10.1000/0"})
     not_found = PipelineResult(index=1, input_doi="10.1000/1", status=Status.NOT_FOUND)
-    results = await upload_results(
+    results = await upload_pdf_results(
         [fetched, not_found, duplicate], blob_settings(test_settings)
     )
 
@@ -95,7 +95,7 @@ async def test_upload_results_uploads_fetched_files_and_preserves_duplicates(
     ), "Expected one upload: the duplicate should reuse the first upload"
 
 
-async def test_upload_results_single_failure_does_not_stop_later_uploads(
+async def test_upload_pdf_results_single_failure_does_not_stop_later_uploads(
     mock_blob_client: MockType,
     test_settings: PipelineSettings,
     tmp_path: Path,
@@ -112,7 +112,7 @@ async def test_upload_results_single_failure_does_not_stop_later_uploads(
     ]
 
     with caplog.at_level("INFO"):
-        results = await upload_results(
+        results = await upload_pdf_results(
             [fetched_result(0, first_path), fetched_result(1, second_path)],
             blob_settings(test_settings),
         )
@@ -140,7 +140,7 @@ async def test_upload_results_single_failure_does_not_stop_later_uploads(
     ), "Expected the blob upload to be called twice, once per fetched result"
 
 
-async def test_upload_results_uses_new_blob_name_for_each_run(
+async def test_upload_pdf_results_uses_new_blob_name_for_each_run(
     mock_blob_client: MockType,
     uploaded_files: list[tuple[bytes, str]],
     test_settings: PipelineSettings,
@@ -150,8 +150,8 @@ async def test_upload_results_uses_new_blob_name_for_each_run(
     pdf_path.write_bytes(b"pdf contents")
     settings = blob_settings(test_settings)
 
-    [first_run] = await upload_results([fetched_result(0, pdf_path)], settings)
-    [second_run] = await upload_results([fetched_result(0, pdf_path)], settings)
+    [first_run] = await upload_pdf_results([fetched_result(0, pdf_path)], settings)
+    [second_run] = await upload_pdf_results([fetched_result(0, pdf_path)], settings)
 
     assert is_unique_blob_name(first_run.blob_name, pdf_path)
     assert is_unique_blob_name(second_run.blob_name, pdf_path)
@@ -164,7 +164,7 @@ async def test_upload_results_uses_new_blob_name_for_each_run(
     ]
 
 
-async def test_upload_results_all_failures(
+async def test_upload_pdf_results_all_failures(
     mock_blob_client: MockType,
     test_settings: PipelineSettings,
     tmp_path: Path,
@@ -184,7 +184,7 @@ async def test_upload_results_all_failures(
         fetched_result(1, second_path),
     ]
     with caplog.at_level("INFO"):
-        results = await upload_results(
+        results = await upload_pdf_results(
             test_pipeline_results,
             blob_settings(test_settings),
         )
@@ -207,7 +207,7 @@ async def test_upload_results_all_failures(
     ), "Expected the blob upload to be called twice, once per fetched result"
 
 
-async def test_upload_results_client_creation_failure_marks_fetched_upload_failed(
+async def test_upload_pdf_results_client_creation_failure_marks_fetched_upload_failed(
     mock_blob_client: MockType,
     test_settings: PipelineSettings,
     tmp_path: Path,
@@ -218,7 +218,9 @@ async def test_upload_results_client_creation_failure_marks_fetched_upload_faile
     fetched = fetched_result(0, pdf_path)
     not_found = PipelineResult(index=1, input_doi="10.1000/1", status=Status.NOT_FOUND)
 
-    results = await upload_results([fetched, not_found], blob_settings(test_settings))
+    results = await upload_pdf_results(
+        [fetched, not_found], blob_settings(test_settings)
+    )
 
     assert (
         results[0].status is Status.UPLOAD_FAILED
@@ -231,7 +233,7 @@ async def test_upload_results_client_creation_failure_marks_fetched_upload_faile
     mock_blob_client.return_value.blob_upload.assert_not_called()
 
 
-async def test_upload_results_skips_non_fetched_results(
+async def test_upload_pdf_results_skips_non_fetched_results(
     mock_blob_client: MockType,
     test_settings: PipelineSettings,
     caplog: pytest.LogCaptureFixture,
@@ -247,14 +249,14 @@ async def test_upload_results_skips_non_fetched_results(
     fetched = fetched_result(1, tmp_path / "second.pdf")
 
     with caplog.at_level("INFO"):
-        await upload_results([fetched, not_fetched], blob_settings(test_settings))
+        await upload_pdf_results([fetched, not_fetched], blob_settings(test_settings))
     assert (
         "Skipping upload for result" in caplog.text
     ), "Expected a log message indicating a skipped upload"
     mock_blob_client.assert_called_once()
 
 
-async def test_upload_results_reuses_upload_outcome_for_same_path_result(
+async def test_upload_pdf_results_reuses_upload_outcome_for_same_path_result(
     mock_blob_client: MockType,
     test_settings: PipelineSettings,
     tmp_path: Path,
@@ -270,7 +272,7 @@ async def test_upload_results_reuses_upload_outcome_for_same_path_result(
 
     mock_blob_client.return_value.blob_upload.reset_mock()
     with caplog.at_level("INFO"):
-        results = await upload_results(
+        results = await upload_pdf_results(
             [first_result, second_result],
             blob_settings(test_settings),
         )
@@ -310,12 +312,12 @@ async def test_upload_requires_account_and_container(
     missing_setting: str,
 ):
     with pytest.raises(UploadConfigurationError, match=missing_setting):
-        await upload_results([], test_settings.model_copy(update=update))
+        await upload_pdf_results([], test_settings.model_copy(update=update))
 
     mock_blob_client.assert_not_called()
 
 
-async def test_upload_results_missing_pdf_path_marks_result_upload_failed(
+async def test_upload_pdf_results_missing_pdf_path_marks_result_upload_failed(
     mock_blob_client: MockType, test_settings: PipelineSettings
 ):
     result = PipelineResult(
@@ -326,7 +328,7 @@ async def test_upload_results_missing_pdf_path_marks_result_upload_failed(
         source=ExternalAPI.OPENALEX,
     )
 
-    [uploaded_result] = await upload_results([result], blob_settings(test_settings))
+    [uploaded_result] = await upload_pdf_results([result], blob_settings(test_settings))
 
     assert uploaded_result.status is Status.UPLOAD_FAILED
     assert uploaded_result.error is not None

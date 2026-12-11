@@ -2,6 +2,7 @@
 
 from azure.core.exceptions import AzureError
 from azure.identity import DefaultAzureCredential
+from far.config import Settings as FARSettings
 from fer.config import Settings as FERSettings
 from pydantic import AliasChoices, Field, HttpUrl, SecretStr
 from pydantic_settings import (
@@ -16,9 +17,11 @@ class SettingsLoadError(Exception):
     """Raised when settings cannot be loaded."""
 
 
-class PipelineSettings(FERSettings):
+class PipelineSettings(FERSettings, FARSettings):
     """
     Settings for the pipeline, based on FER's `Settings`.
+
+    FER settings are a superset of FAR settings, used to retrieve abstracts.
 
     The robot and storage fields that FER requires are optional here, because
     this tool does not talk to the Destiny repository, and only needs the

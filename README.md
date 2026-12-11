@@ -17,6 +17,7 @@ uv run fetch-pipeline --input dois.txt --output out/ --upload
 
 - `--input`: a text file with one DOI per line. URL and `doi:` prefixes are accepted; blank lines are skipped.
 - `--output`: a new or empty directory. PDFs are written to `out/pdfs/` and one result per input line to `out/results.csv`.
+- `--abstract` (optional, for fetching abstracts only): skips PDF fetching and uploads, writes any abstract information retrieved to the results file in a separate column per input line.
 - `--chunk-size` (optional, default 50): number of unique DOIs passed to the fetcher at once.
 - `--upload` (optional, for dev/testing use locally): uploads each fetched PDF to the configured container as `<PDF filename stem>-<random-hex>.pdf` with the uploaded name recorded in `blob_name`. It also uploads `results.csv` to `results/<UTC timestamp>-<run-id>-<random-hex>/results.csv` so each run's DOI-to-blob mapping is retained. PDF upload failures are recorded as `upload_failed`, other DOIs continue.
 
