@@ -101,4 +101,4 @@ module-root = ""
 
 [tool.uv.sources]
 fetch-everything-robot = {git = "https://github.com/destiny-evidence/fetch-everything-robot", rev = "b6645b0422a544f3957010e9557e7888084d7f3e"} # pragma: allowlist secret
-fetch-abstracts-robot = {git = "https://github.com/destiny-evidence/fetch-abstracts-robot", rev = "b482a84b6a01b1255347055c905c1aca8ac92463"} # pragma: allowlist secret
+fetch-abstracts-robot = {git = "https://github.com/destiny-evidence/fetch-abstracts-robot", rev = "0e6c82b7446ef1736b10c05cb7f967fc9ee4b23e"} # pragma: allowlist secret
