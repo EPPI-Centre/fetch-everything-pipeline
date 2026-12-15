@@ -812,7 +812,7 @@ wheels = [
 [[package]]
 name = "fetch-abstracts-robot"
 version = "0.4.0"
-source = { git = "https://github.com/destiny-evidence/fetch-abstracts-robot?rev=b482a84b6a01b1255347055c905c1aca8ac92463#b482a84b6a01b1255347055c905c1aca8ac92463" }
+source = { git = "https://github.com/destiny-evidence/fetch-abstracts-robot?rev=0e6c82b7446ef1736b10c05cb7f967fc9ee4b23e#0e6c82b7446ef1736b10c05cb7f967fc9ee4b23e" }
 dependencies = [
     { name = "aiohttp" },
     { name = "anyio" },
@@ -868,8 +868,8 @@ requires-dist = [
     { name = "azure-core", specifier = ">=1.41.0" },
     { name = "azure-identity", specifier = ">=1.27.0" },
     { name = "destiny-sdk", specifier = ">=0.17.6" },
-    { name = "fetch-abstracts-robot", git = "https://github.com/destiny-evidence/fetch-abstracts-robot?rev=b482a84b6a01b1255347055c905c1aca8ac92463" },
-    { name = "fetch-everything-robot", git = "https://github.com/destiny-evidence/fetch-everything-robot?rev=b6645b0422a544f3957010e9557e7888084d7f3e" },
+    { name = "fetch-abstracts-robot", git = "https://github.com/destiny-evidence/fetch-abstracts-robot?rev=0e6c82b7446ef1736b10c05cb7f967fc9ee4b23e" },
+    { name = "fetch-everything-robot", git = "https://github.com/destiny-evidence/fetch-everything-robot?rev=bb1689350ddafd447e60ef48a7417f2fb134ef26" },
     { name = "httpx2", specifier = ">=2.16.0" },
     { name = "loguru", specifier = ">=0.7.3" },
     { name = "mkdocs", marker = "extra == 'docs'" },
