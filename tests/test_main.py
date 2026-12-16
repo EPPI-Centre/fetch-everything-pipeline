@@ -179,7 +179,7 @@ def test_main_fails_when_pdf_is_outside_output_dir(
     ).exists(), "main() should not write results with a misleading path"
 
 
-@pytest.mark.usefixtures("cli_fetcher_with_pdf", "mock_blob_client")
+@pytest.mark.usefixtures("cli_fetcher_with_pdf", "mock_blob_client", "test_settings")
 def test_main_uploads_before_writing_results(
     mocker: MockerFixture,
     uploaded_files: list[tuple[bytes, str]],
@@ -227,6 +227,7 @@ def test_main_uploads_before_writing_results(
     ), "Manifest blob should end with the results file name"
 
 
+@pytest.mark.usefixtures("test_settings")
 def test_main_uploads_manifest_only_for_abstract_flag(
     mocker: MockerFixture,
     input_file: Path,
