@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from far.fetch_abstract import AbstractFetcher
 from fer.data_models.generic import ExternalAPI as FERExternalAPI
 from fer.fetch_fulltext import (
     FullTextBatchFetcher,
@@ -733,6 +734,88 @@ def test_abstract_fetch_provider_respects_scopus_toggle(
 
     expected = None if use_scopus else [AbstractAPI.SCOPUS]
     mock_processor_set_up.assert_called_once_with(test_settings, expected)
+
+
+@pytest.mark.parametrize(
+    ("use_scopus", "scopus_key", "scopus_inst_token", "expected_providers"),
+    [
+        pytest.param(
+            False,
+            SecretStr("scopus"),
+            SecretStr("scopus"),
+            [AbstractAPI.CROSSREF, AbstractAPI.PUBMED],
+            id="credentials-present-but-scopus-disabled",
+        ),
+        pytest.param(
+            True,
+            None,
+            None,
+            [AbstractAPI.CROSSREF, AbstractAPI.PUBMED],
+            id="scopus-enabled-but-key-missing",
+        ),
+        pytest.param(
+            True,
+            SecretStr("scopus"),
+            SecretStr("scopus"),
+            [AbstractAPI.CROSSREF, AbstractAPI.PUBMED, AbstractAPI.SCOPUS],
+            id="scopus-enabled-and-credentials-present",
+        ),
+    ],
+)
+def test_real_processor_wires_settings_to_far_providers(
+    tmp_path: Path,
+    mocker: MockerFixture,
+    test_settings: PipelineSettings,
+    scopus_key: SecretStr | None,
+    scopus_inst_token: SecretStr | None,
+    expected_providers: list[AbstractAPI],
+    *,
+    use_scopus: bool,
+):
+    settings = test_settings.model_copy(
+        update={
+            "use_scopus": use_scopus,
+            "elsevier_scopus_key": scopus_key,
+            "elsevier_scopus_inst_token": scopus_inst_token,
+        }
+    )
+    input_file = tmp_path / "input"
+    input_file.write_text("item-1\t10.1000/a\n")
+    identifiers = read_identifiers(input_file)
+    batch_configs: dict[str, Any] = {}
+
+    def capture_config(
+        abstract_fetcher: AbstractFetcher,
+        _: list[str],
+        *,
+        verbose: bool = False,
+    ) -> list[dict]:
+        batch_configs.update(abstract_fetcher.master_api_config["batch"])
+        return []
+
+    mocker.patch.object(
+        AbstractFetcher,
+        "get_many_abstracts_cycling_apis",
+        capture_config,
+    )
+
+    abstract_fetch(settings, DEFAULT_CHUNK_SIZE, identifiers)
+
+    assert list(batch_configs) == [provider.name for provider in expected_providers]
+
+    assert (
+        batch_configs[AbstractAPI.CROSSREF.name].query_params["mailto"]
+        == "pipeline@example.org"
+    )
+    assert (
+        batch_configs[AbstractAPI.PUBMED.name].query_params["email"]
+        == "pipeline@example.org"
+    )
+
+    if AbstractAPI.SCOPUS.name in batch_configs:
+        scopus = batch_configs[AbstractAPI.SCOPUS.name]
+        assert scopus.headers["X-ELS-APIKey"] == "scopus"  # pragma: allowlist secret
+        assert scopus.headers["X-ELS-Insttoken"] == "scopus"  # pragma: allowlist secret
 
 
 def test_abstract_fetch_all_invalid_dois(
