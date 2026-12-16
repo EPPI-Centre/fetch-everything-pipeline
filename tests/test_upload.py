@@ -23,6 +23,7 @@ from tests.fakes import is_unique_blob_name
 def fetched_result(index: int, path: Path) -> PipelineResult:
     return PipelineResult(
         index=index,
+        input_id=f"item-{index}",
         input_doi=f"10.1000/{index}",
         normalised_doi=f"10.1000/{index}",
         status=Status.FETCHED,
@@ -70,7 +71,9 @@ async def test_upload_results_uploads_fetched_files_and_preserves_duplicates(
     pdf_path.write_bytes(pdf_content)
     fetched = fetched_result(0, pdf_path)
     duplicate = fetched.model_copy(update={"index": 2, "input_doi": "doi:10.1000/0"})
-    not_found = PipelineResult(index=1, input_doi="10.1000/1", status=Status.NOT_FOUND)
+    not_found = PipelineResult(
+        index=1, input_id="item-1", input_doi="10.1000/1", status=Status.NOT_FOUND
+    )
     results = await upload_results(
         [fetched, not_found, duplicate], blob_settings(test_settings)
     )
@@ -216,7 +219,9 @@ async def test_upload_results_client_creation_failure_marks_fetched_upload_faile
     pdf_path = tmp_path / "paper.pdf"
     pdf_path.write_bytes(b"pdf contents")
     fetched = fetched_result(0, pdf_path)
-    not_found = PipelineResult(index=1, input_doi="10.1000/1", status=Status.NOT_FOUND)
+    not_found = PipelineResult(
+        index=1, input_id="item-1", input_doi="10.1000/1", status=Status.NOT_FOUND
+    )
 
     results = await upload_results([fetched, not_found], blob_settings(test_settings))
 
@@ -239,6 +244,7 @@ async def test_upload_results_skips_non_fetched_results(
 ):
     not_fetched = PipelineResult(
         index=0,
+        input_id="item-0",
         input_doi="10.1000/0",
         normalised_doi="10.1000/0",
         status=Status.NOT_FOUND,
@@ -320,6 +326,7 @@ async def test_upload_results_missing_pdf_path_marks_result_upload_failed(
 ):
     result = PipelineResult(
         index=0,
+        input_id="item-0",
         input_doi="10.1000/0",
         normalised_doi="10.1000/0",
         status=Status.FETCHED,

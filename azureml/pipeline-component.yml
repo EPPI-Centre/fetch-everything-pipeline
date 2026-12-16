@@ -3,13 +3,16 @@ type: pipeline
 name: eppi_fetch_everything_pipeline
 display_name: Eppi fetch everything pipeline
 description: >-
-  Fetch full-text PDFs for a DOI file. Deployed behind the batch endpoint.
-  Each call supplies the DOI file (dois) and a new output folder (results).
-version: "7"
+  Fetch full-text PDFs for a tab-separated file of item IDs and DOIs. Deployed
+  behind the batch endpoint. Each call supplies the input file (dois) and a new
+  output folder (results).
+version: "8"
 inputs:
   dois:
     type: uri_file
-    description: Text file with one DOI per line, e.g. inbox/<batch-id>.txt.
+    description: >-
+      Tab-separated file with an item ID and DOI as columns, no header row,
+      e.g. inbox/<batch-id>.tsv.
   key_vault_url:
     type: string
     description: >-
