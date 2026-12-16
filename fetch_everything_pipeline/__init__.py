@@ -15,7 +15,6 @@ from fer.utils import VersionInfoNotFoundError as FERVersionInfoNotFoundError
 from loguru import logger
 from pydantic import ValidationError
 
-from fetch_everything_pipeline.dois import prepare_dois
 from fetch_everything_pipeline.fetch import (
     DEFAULT_CHUNK_SIZE,
     OutputDirectoryError,
@@ -24,11 +23,19 @@ from fetch_everything_pipeline.fetch import (
     fetch_fulltexts,
     prepare_output_dir,
 )
+from fetch_everything_pipeline.file_io import (
+    IdentifierDOIPair,
+    InputFileError,
+    PDFPathError,
+    ResultsProcessingError,
+    read_identifiers,
+    relative_pdf_path,
+    write_results,
+)
+from fetch_everything_pipeline.identifiers import prepare_identifiers
 from fetch_everything_pipeline.models import (
     PipelineResult,
-    ResultsProcessingError,
     Status,
-    write_results,
 )
 from fetch_everything_pipeline.settings import (
     PipelineSettings,
@@ -47,14 +54,6 @@ PDF_DIR_NAME = "pdfs"
 RESULTS_FILE_NAME = "results.csv"
 
 
-class InputFileError(Exception):
-    """Raised when the input file cannot be read or holds no DOIs."""
-
-
-class PDFPathError(Exception):
-    """Raised when a fetched PDF is not inside the output directory."""
-
-
 MAIN_ERRORS: tuple[type[Exception], ...] = (
     InputFileError,
     PDFPathError,
@@ -67,68 +66,6 @@ MAIN_ERRORS: tuple[type[Exception], ...] = (
     UploadConfigurationError,
     ResultsManifestUploadError,
 )
-
-
-def read_dois(path: Path) -> list[str]:
-    """
-    Read DOIs from a text file with one DOI per line.
-
-    Surrounding whitespace is removed and blank lines are skipped.
-    A leading byte order mark is ignored if present (for Windows users).
-
-    Args:
-        path (Path): Path of the input file.
-
-    Returns:
-        list[str]: The DOIs in the order presented in the file.
-            Duplicates and invalid lines (non-null) are preserved.
-
-    Raises:
-        InputFileError: If the file can't be read or holds no DOIs.
-
-    """
-    try:
-        lines = path.read_text(encoding="utf-8-sig").splitlines()
-    except (OSError, UnicodeDecodeError) as read_error:
-        error_message = f"Cannot read input file {path}: {read_error}"
-        raise InputFileError(error_message) from read_error
-    dois = [line.strip() for line in lines if line.strip()]
-    if not dois:
-        error_message = f"No DOIs found in input file {path}"
-        raise InputFileError(error_message)
-    return dois
-
-
-def relative_pdf_path(result: PipelineResult, output_dir: Path) -> PipelineResult:
-    """
-    Make a result's PDF path relative to the output directory.
-
-    A relative `output_dir` and an absolute PDF path compare correctly.
-
-    Args:
-        result (PipelineResult): A result whose path, if any, is inside
-            `output_dir`.
-        output_dir (Path): The output directory the path is made relative to.
-
-    Returns:
-        PipelineResult: The result with a relative path, or unchanged if it
-            has no path.
-
-    Raises:
-        PDFPathError: If the PDF is not inside `output_dir`.
-
-    """
-    if result.path is None:
-        return result
-    try:
-        relative_path = result.path.resolve().relative_to(output_dir.resolve())
-    except ValueError as path_error:
-        error_message = (
-            f"PDF {result.path} for {result.input_doi} is not inside the output "
-            f"directory {output_dir}"
-        )
-        raise PDFPathError(error_message) from path_error
-    return result.model_copy(update={"path": relative_path})
 
 
 def log_summary(results: list[PipelineResult]) -> None:
@@ -161,7 +98,12 @@ def parse_args(input_args: Sequence[str] | None) -> argparse.Namespace:
 
     """
     parser_description = (
-        "Fetch full-text PDFs or abstracts for a file of DOIs, one per line."
+        "Fetch full-text PDFs or abstracts for a tab-separated file "
+        "of item IDs and DOIs, one pair per row."
+    )
+    input_arg_description = (
+        "Input identifiers file containing one tab-separated "
+        "item ID and DOI pair per line."
     )
     parser = argparse.ArgumentParser(
         prog="fetch-pipeline",
@@ -172,7 +114,12 @@ def parse_args(input_args: Sequence[str] | None) -> argparse.Namespace:
         action="store_true",
         help="Fetch abstracts instead of full texts.",
     )
-    parser.add_argument("--input", type=Path, required=True, help="DOI file.")
+    parser.add_argument(
+        "--input",
+        type=Path,
+        required=True,
+        help=input_arg_description,
+    )
     parser.add_argument(
         "--output",
         type=Path,
@@ -200,7 +147,9 @@ def parse_args(input_args: Sequence[str] | None) -> argparse.Namespace:
 
 
 def abstract_fetch(
-    settings: PipelineSettings, args: argparse.Namespace, dois: list[str]
+    settings: PipelineSettings,
+    args: argparse.Namespace,
+    identifiers: list[IdentifierDOIPair],
 ) -> list[PipelineResult]:
     """
     Fetch abstracts using the configured providers.
@@ -220,7 +169,7 @@ def abstract_fetch(
     Args:
         settings (PipelineSettings): Pipeline settings.
         args (argparse.Namespace): The parsed command-line arguments.
-        dois (list[str]): List of DOIs to fetch abstracts for.
+        identifiers (list[str]): List of input identifiers to fetch abstracts for.
 
     Returns:
         list[PipelineResult]: The results of the abstract fetch for each DOI.
@@ -233,10 +182,10 @@ def abstract_fetch(
     excluded_apis = None if settings.use_scopus else [AbstractAPI.SCOPUS]
     processor = set_up_processor(settings, excluded_apis)
 
-    prepared_dois = prepare_dois(dois)
+    prepared_identifiers = prepare_identifiers(identifiers)
 
-    studies = prepared_dois.studies.studies
-    results: list[PipelineResult] = list(prepared_dois.invalid)
+    studies = prepared_identifiers.studies.studies
+    results: list[PipelineResult] = list(prepared_identifiers.invalid)
     responses: list[dict] = []
     failed_studies = set()
 
@@ -257,12 +206,13 @@ def abstract_fetch(
                 results.extend(
                     PipelineResult(
                         index=index,
-                        input_doi=dois[index],
+                        input_id=identifiers[index].item_id,
+                        input_doi=identifiers[index].doi,
                         normalised_doi=study.doi.identifier,
                         status=Status.ERROR,
                         error=f"JSON decode error: {json_error}",
                     )
-                    for index in prepared_dois.input_indices[study.uid]
+                    for index in prepared_identifiers.input_indices[study.uid]
                 )
 
     found = {
@@ -278,27 +228,30 @@ def abstract_fetch(
         results.extend(
             PipelineResult(
                 index=index,
-                input_doi=dois[index],
+                input_id=identifiers[index].item_id,
+                input_doi=identifiers[index].doi,
                 normalised_doi=study.doi.identifier,
                 status=Status.FETCHED if response else Status.NOT_FOUND,
                 source=response.get("source", "").lower() or None,
                 abstract=response.get("abstract"),
             )
-            for index in prepared_dois.input_indices[study.uid]
+            for index in prepared_identifiers.input_indices[study.uid]
         )
     return sorted(results, key=lambda result: result.index)
 
 
 def full_text_fetch(
-    settings: PipelineSettings, args: argparse.Namespace, dois: list[str]
+    settings: PipelineSettings,
+    args: argparse.Namespace,
+    identifiers: list[IdentifierDOIPair],
 ) -> list[PipelineResult]:
     """
-    Fetch full texts for the given DOIs using the configured providers.
+    Fetch full texts for the given identifiers using the configured providers.
 
     Args:
         settings (PipelineSettings): Pipeline settings.
         args (argparse.Namespace): The parsed command-line arguments.
-        dois (list[str]): List of DOIs to fetch full texts for.
+        identifiers (list[IdentifierDOIPair]): List of input identifiers to fetch.
 
     Returns:
         list[PipelineResult]: The results of the full-text fetch for each DOI.
@@ -310,14 +263,18 @@ def full_text_fetch(
     )
     logger.info(f"Enabled providers: {enabled_providers_string}")
     return asyncio.run(
-        fetch_fulltexts(dois, args.output / PDF_DIR_NAME, fetcher, args.chunk_size)
+        fetch_fulltexts(
+            identifiers, args.output / PDF_DIR_NAME, fetcher, args.chunk_size
+        )
     )
 
 
 def main(input_args: Sequence[str] | None = None) -> int:
     """
-    Fetch full texts or a abstracts for a file of DOIs and write the results.
+    Fetch full texts or abstracts for a file of input identifiers.
 
+
+    Writes results out to file, preserving input item ID.
     Fetch failures for individual DOIs are recorded in the results, not
     reported through the exit code.
 
@@ -337,14 +294,14 @@ def main(input_args: Sequence[str] | None = None) -> int:
         settings = load_settings()
         if args.upload:
             validate_upload_settings(settings)
-        dois = read_dois(args.input)
+        identifiers = read_identifiers(args.input)
         prepare_output_dir(args.output)
         results_path = args.output / RESULTS_FILE_NAME
 
         if args.abstract:
-            results = abstract_fetch(settings, args, dois)
+            results = abstract_fetch(settings, args, identifiers)
         else:
-            results = full_text_fetch(settings, args, dois)
+            results = full_text_fetch(settings, args, identifiers)
             if args.upload:
                 results = asyncio.run(upload_pdf_results(results, settings))
             results = [relative_pdf_path(result, args.output) for result in results]

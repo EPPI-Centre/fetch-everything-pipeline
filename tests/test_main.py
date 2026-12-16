@@ -1,5 +1,6 @@
 """Define tests for the steering code."""
 
+from collections.abc import Callable
 from json import JSONDecodeError
 from pathlib import Path
 
@@ -13,95 +14,35 @@ from fetch_everything_pipeline import (
     PDF_DIR_NAME,
     RESULTS_FILE_NAME,
     AbstractAPI,
-    InputFileError,
-    PDFPathError,
     abstract_fetch,
     log_summary,
     main,
     parse_args,
-    read_dois,
-    relative_pdf_path,
 )
 from fetch_everything_pipeline.fetch import DEFAULT_CHUNK_SIZE
-from fetch_everything_pipeline.models import PipelineResult, Status, read_results
+from fetch_everything_pipeline.file_io import read_identifiers, read_results
+from fetch_everything_pipeline.models import PipelineResult, Status
 from fetch_everything_pipeline.settings import PipelineSettings, SettingsLoadError
 from tests.fakes import is_unique_blob_name, mock_fetch
 
 
-@pytest.fixture
-def input_file(tmp_path: Path) -> Path:
-    path = tmp_path / "dois.txt"
-    test_doi_list = ["10.1000/a", "not a doi", "https://doi.org/10.1000/A", "10.1000/b"]
-    path.write_text("\n".join(test_doi_list) + "\n")
+@pytest.mark.usefixtures("cli_fetcher_with_pdf")
+def test_main_reports_missing_doi_as_invalid(tmp_path: Path):
+    path = tmp_path / "dois.tsv"
+    path.write_text("item1\t\n")
+    output = tmp_path / "out"
 
-    return path
-
-
-def test_read_dois_happy_path(tmp_path: Path):
-    path = tmp_path / "dois.txt"
-    test_doi_list = ["10.1000/a", "10.1000/b"]
-    path.write_text("\n".join(test_doi_list) + "\n")
-
-    assert (
-        read_dois(path) == test_doi_list
-    ), "should read DOIs from a file with one DOI per line"
-
-
-def test_read_dois_strips_and_skips_blank_lines(tmp_path: Path):
-    path = tmp_path / "dois.txt"
-    test_doi_list = ["  10.1000/a  ", "", "   ", "10.1000/b\r\n"]
-    path.write_text("\n".join(test_doi_list) + "\n")
-    expected_dois = [item.strip() for item in test_doi_list if item.strip()]
-    assert (
-        read_dois(path) == expected_dois
-    ), "should strip whitespace and skip blank lines"
-
-
-def test_read_dois_ignores_byte_order_mark(tmp_path: Path):
-    path = tmp_path / "dois.txt"
-    test_doi_list = ["﻿10.1000/a", "10.1000/b"]
-    path.write_text("\n".join(test_doi_list), encoding="utf-8")
-
-    assert read_dois(path) == [
-        "10.1000/a",
-        "10.1000/b",
-    ], "should ignore a leading byte order mark"
-
-
-def test_read_dois_keeps_duplicates_and_invalid_lines(tmp_path: Path):
-    path = tmp_path / "dois.txt"
-    test_doi_list = ["10.1000/a", "not a doi", "10.1000/a"]
-    path.write_text("\n".join(test_doi_list) + "\n")
-
-    assert read_dois(path) == test_doi_list, "should keep duplicates and invalid lines"
-
-
-@pytest.mark.parametrize("content", ["", "\n  \n"])
-def test_read_dois_rejects_file_without_dois(tmp_path: Path, content: str):
-    path = tmp_path / "dois.txt"
-    path.write_text(content)
-
-    with pytest.raises(InputFileError, match="No DOIs found in input file"):
-        read_dois(path)
-
-
-def test_read_dois_rejects_missing_file(tmp_path: Path):
-    with pytest.raises(InputFileError, match="Cannot read input file"):
-        read_dois(tmp_path / "missing.txt")
-
-
-def test_read_dois_rejects_non_utf8_file(tmp_path: Path):
-    path = tmp_path / "dois.txt"
-    path.write_bytes(b"\xff\xfe\x00bad")
-
-    with pytest.raises(InputFileError, match="Cannot read input file"):
-        read_dois(path)
+    assert main(["--input", str(path), "--output", str(output)]) == 0
+    [result] = read_results(output / RESULTS_FILE_NAME)
+    assert result.input_id == "item1"
+    assert result.input_doi == ""
+    assert result.status is Status.INVALID_DOI
 
 
 def test_parse_args_defaults_chunk_size():
-    args = parse_args(["--input", "dois.txt", "--output", "out"])
+    args = parse_args(["--input", "dois.tsv", "--output", "out"])
 
-    assert args.input == Path("dois.txt"), "should parse input file path"
+    assert args.input == Path("dois.tsv"), "should parse input file path"
     assert args.output == Path("out"), "should parse output file path"
     assert (
         args.chunk_size == DEFAULT_CHUNK_SIZE
@@ -110,7 +51,7 @@ def test_parse_args_defaults_chunk_size():
 
 
 def test_parse_args_upload_flag():
-    args = parse_args(["--input", "dois.txt", "--output", "out", "--upload"])
+    args = parse_args(["--input", "dois.tsv", "--output", "out", "--upload"])
 
     assert args.upload, "should set upload flag to True when specified"
 
@@ -118,9 +59,9 @@ def test_parse_args_upload_flag():
 @pytest.mark.parametrize(
     "input_args",
     [
-        ("--input", "dois.txt", "--output", "out", "--chunk-size", "5"),
-        ("--input", "dois.txt", "--output", "out"),
-        ("--input", "dois.txt", "--output", "out", "--upload"),
+        ("--input", "dois.tsv", "--output", "out", "--chunk-size", "5"),
+        ("--input", "dois.tsv", "--output", "out"),
+        ("--input", "dois.tsv", "--output", "out", "--upload"),
     ],
 )
 def test_parse_args_reads_all_arguments(input_args: tuple[str, ...]):
@@ -138,10 +79,10 @@ def test_parse_args_reads_all_arguments(input_args: tuple[str, ...]):
     "argv",
     [
         ["--output", "out"],
-        ["--input", "dois.txt"],
+        ["--input", "dois.tsv"],
         ["--input", "a", "--output", "b", "--chunk-size", "0"],
         ["--input", "a", "--output", "b", "--chunk-size", "many"],
-        ["--input", "dois.txt", "--output", "out", "--upload=Twenty"],
+        ["--input", "dois.tsv", "--output", "out", "--upload=Twenty"],
     ],
 )
 def test_parse_args_rejects_bad_arguments(argv: list[str]):
@@ -168,16 +109,25 @@ def test_main_writes_results_for_every_input(
         Status.NOT_FOUND,
     ]
     exit_code = main(["--input", str(input_file), "--output", str(output)])
-    input_dois = read_dois(input_file)
+    input_dois = [pair.doi for pair in read_identifiers(input_file)]
 
     assert exit_code == 0, "main() should return 0 on success"
     results = read_results(output / RESULTS_FILE_NAME)
     assert [
         result.input_doi for result in results
     ] == input_dois, "results should be in the same order as the input DOIs"
+    assert [result.input_id for result in results] == [
+        "item1",
+        "item2",
+        "item3",
+        "item4",
+    ], "each result should keep the item ID from its own input row"
     assert [
         result.status for result in results
     ] == expected_result_status, "results should have the expected statuses"
+    assert (
+        results[0].path == results[2].path
+    ), "item IDs with the same DOI should both point to the one PDF fetched"
 
     fetched_paths = [
         result.path for result in results if result.status == Status.FETCHED
@@ -202,60 +152,14 @@ def test_main_writes_csv_results_file(input_file: Path, tmp_path: Path):
 
     assert RESULTS_FILE_NAME == "results.csv"
     header = (output / RESULTS_FILE_NAME).read_text(encoding="utf-8").splitlines()[0]
-    assert header.startswith("index,input_doi,"), "results should be a CSV file"
-
-
-def fetched_at(path: Path) -> PipelineResult:
-    return PipelineResult(
-        index=0, input_doi="10.1000/a", status=Status.FETCHED, path=path
-    )
-
-
-def test_relative_pdf_path_is_relative_to_output_dir(tmp_path: Path):
-    output = tmp_path / "out"
-    result = fetched_at(output / PDF_DIR_NAME / "abc.pdf")
-
-    assert (
-        relative_pdf_path(result, output).path == Path(PDF_DIR_NAME) / "abc.pdf"
-    ), "should strip the output directory and keep the rest of the path"
-
-
-def test_relative_pdf_path_keeps_nested_directories(tmp_path: Path):
-    output = tmp_path / "out"
-    result = fetched_at(output / PDF_DIR_NAME / "nested" / "abc.pdf")
-
-    assert (
-        relative_pdf_path(result, output).path
-        == Path(PDF_DIR_NAME) / "nested" / "abc.pdf"
-    ), "should keep any directories below the output directory"
-
-
-def test_relative_pdf_path_handles_relative_output_and_absolute_pdf(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-):
-    monkeypatch.chdir(tmp_path)
-    result = fetched_at(tmp_path / "out" / PDF_DIR_NAME / "abc.pdf")
-
-    assert (
-        relative_pdf_path(result, Path("out")).path == Path(PDF_DIR_NAME) / "abc.pdf"
-    ), "should resolve both paths before comparing them"
-
-
-def test_relative_pdf_path_rejects_pdf_outside_output_dir(tmp_path: Path):
-    result = fetched_at(tmp_path / "elsewhere" / "abc.pdf")
-
-    with pytest.raises(PDFPathError, match="is not inside the output directory"):
-        relative_pdf_path(result, tmp_path / "out")
-
-
-def test_relative_pdf_path_leaves_results_without_path_unchanged(tmp_path: Path):
-    result = PipelineResult(index=0, input_doi="10.1000/a", status=Status.NOT_FOUND)
-
-    assert relative_pdf_path(result, tmp_path) is result
+    assert header.startswith(
+        "index,input_id,input_doi,"
+    ), "results should be a CSV file"
 
 
 def test_main_fails_when_pdf_is_outside_output_dir(
     test_settings: PipelineSettings,
+    fetched_at: Callable[[Path], PipelineResult],
     mocker: MockerFixture,
     test_fetcher: FullTextBatchFetcher,
     input_file: Path,
@@ -440,11 +344,12 @@ def test_main_uses_default_chunk_size(
     )
     output = tmp_path / "out"
 
+    expected_identifiers = read_identifiers(input_file)
     main(["--input", str(input_file), "--output", str(output)])
 
     (
         fetch_fulltexts_mock.assert_awaited_once_with(
-            read_dois(input_file),
+            expected_identifiers,
             output / PDF_DIR_NAME,
             test_fetcher,
             DEFAULT_CHUNK_SIZE,
@@ -474,6 +379,7 @@ def test_main_passes_chunk_size_option(
         "fetch_everything_pipeline.fetch_fulltexts", return_value=results
     )
     output = tmp_path / "out"
+    expected_identifiers = read_identifiers(input_file)
     main(
         [
             "--input",
@@ -487,7 +393,7 @@ def test_main_passes_chunk_size_option(
 
     (
         fetch_fulltexts_mock.assert_awaited_once_with(
-            read_dois(input_file), output / PDF_DIR_NAME, test_fetcher, chunk_size
+            expected_identifiers, output / PDF_DIR_NAME, test_fetcher, chunk_size
         ),
         "fetch_fulltexts() should be called with the specified chunk size",
     )
@@ -504,7 +410,7 @@ def test_main_fails_on_missing_input_file(
         "fetch_everything_pipeline.build_fetcher", return_value=test_fetcher
     )
     exit_code = main(
-        ["--input", str(tmp_path / "missing.txt"), "--output", str(output)]
+        ["--input", str(tmp_path / "missing.tsv"), "--output", str(output)]
     )
 
     assert exit_code == 1, "main() should return 1 when the input file is missing"
@@ -648,11 +554,12 @@ def test_abstract_fetch_success(
     test_settings: PipelineSettings,
 ):
     output = tmp_path / "out"
-
-    test_doi_list = ["10.1000/a", "10.1000/b"]
-
+    input_file = tmp_path / "input"
+    input_file.write_text("item-1\t10.1000/a\nitem-2\t10.1000/b")
+    test_identifiers = read_identifiers(input_file)
+    test_dois = [identifier.doi for identifier in test_identifiers]
     test_input_args = parse_args(
-        ["--input", str(tmp_path / "input"), "--output", str(output), "--abstract"]
+        ["--input", str(input_file), "--output", str(output), "--abstract"]
     )
     processor = mocker.patch("fetch_everything_pipeline.set_up_processor").return_value
     mock_abstract_fetch = processor.abstract_fetcher.get_many_abstracts_cycling_apis
@@ -669,9 +576,9 @@ def test_abstract_fetch_success(
         },
     ]
 
-    results = abstract_fetch(test_settings, test_input_args, test_doi_list)
+    results = abstract_fetch(test_settings, test_input_args, test_identifiers)
 
-    mock_abstract_fetch.assert_called_once_with(test_doi_list)
+    mock_abstract_fetch.assert_called_once_with(test_dois)
 
     assert all(
         result.status == Status.FETCHED for result in results
@@ -691,8 +598,9 @@ def test_abstract_fetch_partial_success(
     test_settings: PipelineSettings,
 ):
     output = tmp_path / "out"
-
-    test_doi_list = ["10.1000/a", "10.1000/b"]
+    (tmp_path / "input").write_text("item-1\t10.1000/a\nitem-2\t10.1000/b")
+    test_identifiers = read_identifiers(tmp_path / "input")
+    test_doi_list = [identifier.doi for identifier in test_identifiers]
 
     test_input_args = parse_args(
         ["--input", str(tmp_path / "input"), "--output", str(output), "--abstract"]
@@ -708,7 +616,7 @@ def test_abstract_fetch_partial_success(
         {"doi": "10.1000/b", "abstract": None, "source": "PUBMED"},
     ]
 
-    results = abstract_fetch(test_settings, test_input_args, test_doi_list)
+    results = abstract_fetch(test_settings, test_input_args, test_identifiers)
 
     mock_abstract_fetch.assert_called_once_with(test_doi_list)
 
@@ -726,17 +634,19 @@ def test_abstract_fetch_json_decode_error(
     test_settings: PipelineSettings,
 ):
     output = tmp_path / "out"
-
-    test_doi_list = ["10.1000/a"]
+    input_file = tmp_path / "input"
+    input_file.write_text("item-1\t10.1000/a\nitem-2\t10.1000/b")
+    test_identifiers = read_identifiers(input_file)
+    test_doi_list = [identifier.doi for identifier in test_identifiers]
 
     test_input_args = parse_args(
-        ["--input", str(tmp_path / "input"), "--output", str(output), "--abstract"]
+        ["--input", str(input_file), "--output", str(output), "--abstract"]
     )
     processor = mocker.patch("fetch_everything_pipeline.set_up_processor").return_value
     mock_abstract_fetch = processor.abstract_fetcher.get_many_abstracts_cycling_apis
     mock_abstract_fetch.side_effect = JSONDecodeError("Mock JSON decode error", "", 0)
 
-    results = abstract_fetch(test_settings, test_input_args, test_doi_list)
+    results = abstract_fetch(test_settings, test_input_args, test_identifiers)
 
     mock_abstract_fetch.assert_called_once_with(test_doi_list)
 
@@ -751,10 +661,14 @@ def test_abstract_fetch_mixed_valid_invalid_dois(
     test_settings: PipelineSettings,
 ):
     output = tmp_path / "out"
-    test_dois = ["10.1000/a", "not-a-real-doi"]
+    input_file = tmp_path / "input"
+    input_file.write_text("item-1\t10.1000/a\nitem-2\tnot-a-real-doi")
+    test_identifiers = read_identifiers(input_file)
+
+    test_dois = [identifier.doi for identifier in test_identifiers]
 
     test_input_args = parse_args(
-        ["--input", str(tmp_path / "input"), "--output", str(output), "--abstract"]
+        ["--input", str(input_file), "--output", str(output), "--abstract"]
     )
     processor = mocker.patch("fetch_everything_pipeline.set_up_processor").return_value
     mock_abstract_fetch = processor.abstract_fetcher.get_many_abstracts_cycling_apis
@@ -766,9 +680,9 @@ def test_abstract_fetch_mixed_valid_invalid_dois(
         },
     ]
 
-    results = abstract_fetch(test_settings, test_input_args, test_dois)
+    results = abstract_fetch(test_settings, test_input_args, test_identifiers)
 
-    mock_abstract_fetch.assert_called_once_with(test_dois[0:1])
+    mock_abstract_fetch.assert_called_once_with([test_dois[0]])
 
     assert (
         results[0].status == Status.FETCHED
@@ -784,19 +698,22 @@ def test_abstract_fetch_multiple_chunks_with_failures(
     test_settings: PipelineSettings,
 ):
     output = tmp_path / "out"
-    test_dois = [
-        "10.1000/a",
-        "10.1000/b",
-        "10.1000/c",
-        "10.1000/d",
-        "10.1000/e",
-        "10.1000/f",
-    ]
+    input_file = tmp_path / "input"
+    input_file.write_text(
+        "item-1\t10.1000/a\n"
+        "item-2\t10.1000/b\n"
+        "item-3\t10.1000/c\n"
+        "item-4\t10.1000/d\n"
+        "item-5\t10.1000/e\n"
+        "item-6\t10.1000/f\n"
+    )
+    test_identifiers = read_identifiers(input_file)
+    test_dois = [identifier.doi for identifier in test_identifiers]
 
     test_input_args = parse_args(
         [
             "--input",
-            str(tmp_path / "input"),
+            str(input_file),
             "--output",
             str(output),
             "--abstract",
@@ -834,7 +751,7 @@ def test_abstract_fetch_multiple_chunks_with_failures(
         ],
     ]
 
-    results = abstract_fetch(test_settings, test_input_args, test_dois)
+    results = abstract_fetch(test_settings, test_input_args, test_identifiers)
 
     assert [
         result.input_doi for result in results
@@ -862,16 +779,19 @@ def test_abstract_fetch_provider_respects_scopus_toggle(
     use_scopus: bool,
 ):
     output = tmp_path / "out"
-    test_dois = ["10.1000/a"]
+    input_file = tmp_path / "input"
+
+    input_file.write_text("item-1\t10.1000/a\n")
+    test_identifiers = read_identifiers(input_file)
 
     test_settings = test_settings.model_copy(update={"use_scopus": use_scopus})
     test_input_args = parse_args(
-        ["--input", str(tmp_path / "input"), "--output", str(output), "--abstract"]
+        ["--input", str(input_file), "--output", str(output), "--abstract"]
     )
     mock_processor_set_up = mocker.patch("fetch_everything_pipeline.set_up_processor")
     mock_processor_set_up.return_value.abstract_fetcher.get_many_abstracts_cycling_apis.return_value = []
 
-    abstract_fetch(test_settings, test_input_args, test_dois)
+    abstract_fetch(test_settings, test_input_args, test_identifiers)
 
     expected = None if use_scopus else [AbstractAPI.SCOPUS]
     mock_processor_set_up.assert_called_once_with(test_settings, expected)
@@ -883,15 +803,17 @@ def test_abstract_fetch_all_invalid_dois(
     test_settings: PipelineSettings,
 ):
     output = tmp_path / "out"
-    test_dois = ["an-invalid-doi", "another-invalid-doi"]
+    input_file = tmp_path / "input"
+    input_file.write_text("item-1\tan-invalid-doi\nitem-2\tanother-invalid-doi\n")
+    test_identifiers = read_identifiers(input_file)
 
     test_input_args = parse_args(
-        ["--input", str(tmp_path / "input"), "--output", str(output), "--abstract"]
+        ["--input", str(input_file), "--output", str(output), "--abstract"]
     )
     processor = mocker.patch("fetch_everything_pipeline.set_up_processor").return_value
     processor.abstract_fetcher.get_many_abstracts_cycling_apis.return_value = []
 
-    results = abstract_fetch(test_settings, test_input_args, test_dois)
+    results = abstract_fetch(test_settings, test_input_args, test_identifiers)
 
     assert all(
         result.status == Status.INVALID_DOI for result in results
@@ -905,24 +827,32 @@ def test_abstract_fetch_chunk_size_zero(
     test_settings: PipelineSettings,
 ):
     output = tmp_path / "out"
-    test_dois = ["10.1000/a", "10.1000/b"]
+    input_file = tmp_path / "input"
+    input_file.write_text("item-1\t10.1000/a\nitem-2\t10.1000/b\n")
+    test_identifiers = read_identifiers(input_file)
 
     test_input_args = parse_args(
-        ["--input", str(tmp_path / "input"), "--output", str(output), "--abstract"]
+        ["--input", str(input_file), "--output", str(output), "--abstract"]
     )
 
     test_input_args.chunk_size = 0
 
     with pytest.raises(ValueError, match="chunk_size must be at least 1"):
-        abstract_fetch(test_settings, test_input_args, test_dois)
+        abstract_fetch(test_settings, test_input_args, test_identifiers)
 
 
 def test_abstract_fetch_maps_duplicate_and_normalised_responses(
     tmp_path: Path, mocker: MockerFixture, test_settings: PipelineSettings
 ):
     test_dois = ["10.1000/a", "10.1000/b", "https://doi.org/10.1000/A"]
-
-    test_args = parse_args(["--input", "input", "--output", str(tmp_path / "out")])
+    input_file = tmp_path / "input"
+    input_file.write_text(
+        "\n".join(f"item-{i+1}\t{doi}" for i, doi in enumerate(test_dois))
+    )
+    test_identifiers = read_identifiers(input_file)
+    test_args = parse_args(
+        ["--input", str(input_file), "--output", str(tmp_path / "out")]
+    )
 
     processor = mocker.patch("fetch_everything_pipeline.set_up_processor").return_value
     mock_fetch = processor.abstract_fetcher.get_many_abstracts_cycling_apis
@@ -930,10 +860,17 @@ def test_abstract_fetch_maps_duplicate_and_normalised_responses(
         {"doi": "10.1000/b", "abstract": "B", "source": "PUBMED"},
         {"doi": "10.1000/A", "abstract": "A", "source": "CROSSREF"},
     ]
-    results = abstract_fetch(test_settings, test_args, test_dois)
+    results = abstract_fetch(test_settings, test_args, test_identifiers)
 
-    mock_fetch.assert_called_once_with(test_dois[:2])
-    assert [result.input_doi for result in results] == test_dois
+    mock_fetch.assert_called_once_with(
+        [identifier.doi for identifier in test_identifiers[:2]]
+    )
+    assert [result.input_id for result in results] == [
+        identifier.item_id for identifier in test_identifiers
+    ]
+    assert [result.input_doi for result in results] == [
+        identifier.doi for identifier in test_identifiers
+    ]
     assert [result.abstract for result in results] == ["A", "B", "A"]
     assert [result.source for result in results] == [
         AbstractAPI.CROSSREF,
@@ -950,17 +887,31 @@ def test_abstract_fetch_marks_duplicates_on_chunk_failure(
     doi_with_url = "https://doi.org/10.1000/A"
     doi_without_url = "10.1000/a"
     test_dois = [doi_without_url, doi_with_url]
+    input_file = tmp_path / "input"
+    input_file.write_text(
+        "\n".join(f"item-{i+1}\t{doi}" for i, doi in enumerate(test_dois))
+    )
+    test_identifiers = read_identifiers(input_file)
 
-    test_args = parse_args(["--input", "input", "--output", str(tmp_path / "out")])
+    test_args = parse_args(
+        ["--input", str(input_file), "--output", str(tmp_path / "out")]
+    )
 
     processor = mocker.patch("fetch_everything_pipeline.set_up_processor").return_value
     mock_fetch = processor.abstract_fetcher.get_many_abstracts_cycling_apis
     mock_fetch.side_effect = JSONDecodeError("Chunk failure", "", 0)
 
-    results = abstract_fetch(test_settings, test_args, test_dois)
+    results = abstract_fetch(test_settings, test_args, test_identifiers)
 
-    mock_fetch.assert_called_once_with([doi_without_url])
-    assert [result.input_doi for result in results] == test_dois
+    mock_fetch.assert_called_once_with(
+        [identifier.doi for identifier in test_identifiers[:1]]
+    )
+    assert [result.input_id for result in results] == [
+        identifier.item_id for identifier in test_identifiers
+    ]
+    assert [result.input_doi for result in results] == [
+        identifier.doi for identifier in test_identifiers
+    ]
     assert [result.status for result in results] == [Status.ERROR, Status.ERROR]
     assert all(
         result.error and "JSON decode error" in result.error for result in results
@@ -973,9 +924,11 @@ def test_main_round_trip_with_abstract(
     test_settings: PipelineSettings,
 ):
     test_dois = ["10.1000/a"]
-
     input_file = tmp_path / "input"
-    input_file.write_text("\n".join(test_dois))
+    input_file.write_text(
+        "\n".join(f"item-{i+1}\t{doi}" for i, doi in enumerate(test_dois))
+    )
+
     output = tmp_path / "out"
     test_abstract = 'A "quoted" abstract,\nwith a second line.'
     test_input_args = [
