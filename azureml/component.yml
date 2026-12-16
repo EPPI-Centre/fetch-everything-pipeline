@@ -6,7 +6,7 @@ description: >-
   Fetch content (full-text PDFs or abstracts) for a tab-separated file of item IDs and DOIs. Writes
   results.csv (one row per input row, keeping the item ID) and the PDFs under
   pdfs/ to the output folder.
-version: "8"
+version: "9"
 is_deterministic: false
 
 environment: azureml:eppi-fetch-everything-env@latest
