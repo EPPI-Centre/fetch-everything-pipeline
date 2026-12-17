@@ -3,16 +3,20 @@ type: pipeline
 name: eppi_fetch_everything_pipeline
 display_name: Eppi fetch everything pipeline
 description: >-
-  Fetch full-text PDFs for a tab-separated file of item IDs and DOIs. Deployed
+  Fetch full-text PDFs or abstracts for a tab-separated file of item IDs and DOIs. Deployed
   behind the batch endpoint. Each call supplies the input file (dois) and a new
   output folder (results).
-version: "8"
+version: "9"
 inputs:
   dois:
     type: uri_file
     description: >-
       Tab-separated file with an item ID and DOI as columns, no header row,
       e.g. inbox/<batch-id>.tsv.
+  abstract:
+    type: boolean
+    default: false
+    description: Fetch abstracts instead of PDFs.
   key_vault_url:
     type: string
     description: >-
@@ -41,7 +45,7 @@ inputs:
 outputs:
   results:
     type: uri_folder
-    description: A new folder per run, e.g. runs/<batch-id>/. Gets results.csv and pdfs/.
+    description: A new folder per run. Gets results.csv and, in PDF mode, pdfs/.
     mode: upload
 
 jobs:
@@ -56,6 +60,7 @@ jobs:
       timeout: 3600
     inputs:
       dois: ${{parent.inputs.dois}}
+      abstract: ${{parent.inputs.abstract}}
       key_vault_url: ${{parent.inputs.key_vault_url}}
       mailto: ${{parent.inputs.mailto}}
       use_scopus: ${{parent.inputs.use_scopus}}

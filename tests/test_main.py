@@ -16,7 +16,7 @@ from fetch_everything_pipeline import (
     main,
     parse_args,
 )
-from fetch_everything_pipeline.fetch import DEFAULT_CHUNK_SIZE
+from fetch_everything_pipeline.fetch import DEFAULT_CHUNK_SIZE, AbstractAPI
 from fetch_everything_pipeline.file_io import read_identifiers, read_results
 from fetch_everything_pipeline.models import PipelineResult, Status
 from fetch_everything_pipeline.settings import PipelineSettings, SettingsLoadError
@@ -162,9 +162,11 @@ def test_main_fails_when_pdf_is_outside_output_dir(
     input_file: Path,
     tmp_path: Path,
 ):
-    mocker.patch("fetch_everything_pipeline.build_fetcher", return_value=test_fetcher)
     mocker.patch(
-        "fetch_everything_pipeline.fetch_fulltexts",
+        "fetch_everything_pipeline.fetch.build_fetcher", return_value=test_fetcher
+    )
+    mocker.patch(
+        "fetch_everything_pipeline.fetch.fetch_fulltexts",
         return_value=[fetched_at(tmp_path / "elsewhere" / "abc.pdf")],
     )
     output = tmp_path / "out"
@@ -177,7 +179,7 @@ def test_main_fails_when_pdf_is_outside_output_dir(
     ).exists(), "main() should not write results with a misleading path"
 
 
-@pytest.mark.usefixtures("cli_fetcher_with_pdf", "mock_blob_client")
+@pytest.mark.usefixtures("cli_fetcher_with_pdf", "mock_blob_client", "test_settings")
 def test_main_uploads_before_writing_results(
     mocker: MockerFixture,
     uploaded_files: list[tuple[bytes, str]],
@@ -190,7 +192,8 @@ def test_main_uploads_before_writing_results(
     output = tmp_path / "out"
     calls = mocker.Mock()
     calls.attach_mock(
-        mocker.spy(fetch_everything_pipeline, "upload_results"), "upload_results"
+        mocker.spy(fetch_everything_pipeline, "upload_pdf_results"),
+        "upload_pdf_results",
     )
     calls.attach_mock(
         mocker.spy(fetch_everything_pipeline, "write_results"), "write_results"
@@ -200,9 +203,9 @@ def test_main_uploads_before_writing_results(
 
     assert exit_code == 0, "Should return 0 on success"
     assert [name for name, _, _ in calls.mock_calls] == [
-        "upload_results",
+        "upload_pdf_results",
         "write_results",
-    ], "Expect the exact call order to be upload_results followed by write_results"
+    ], "Expect the exact call order to be upload_pdf_results followed by write_results"
     (pdf_bytes, pdf_blob), (manifest_bytes, manifest_blob) = uploaded_files
     results_path = output / RESULTS_FILE_NAME
     first_result = read_results(results_path)[0]
@@ -222,6 +225,37 @@ def test_main_uploads_before_writing_results(
     assert manifest_blob.endswith(
         f"/{RESULTS_FILE_NAME}"
     ), "Manifest blob should end with the results file name"
+
+
+@pytest.mark.usefixtures("test_settings")
+def test_main_uploads_manifest_only_for_abstract_flag(
+    mocker: MockerFixture,
+    input_file: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.setenv("STORAGE_BLOB_ACCOUNT", "testaccount")
+    monkeypatch.setenv("STORAGE_BLOB_CONTAINER", "testcontainer")
+    output = tmp_path / "out"
+
+    processor = mocker.patch(
+        "fetch_everything_pipeline.fetch.set_up_processor"
+    ).return_value
+    processor.abstract_fetcher.get_many_abstracts_cycling_apis.return_value = [
+        {"doi": "10.1000/a", "abstract": "A", "source": "PUBMED"}
+    ]
+    pdf_upload = mocker.patch("fetch_everything_pipeline.upload_pdf_results")
+    manifest_upload = mocker.patch("fetch_everything_pipeline.upload_results_manifest")
+
+    exit_code = main(
+        ["--input", str(input_file), "--output", str(output), "--abstract", "--upload"]
+    )
+
+    assert exit_code == 0, "Expect main to return 0 on success"
+
+    pdf_upload.assert_not_called()
+    manifest_upload.assert_awaited_once()
+    assert output / RESULTS_FILE_NAME in manifest_upload.call_args.args
 
 
 @pytest.mark.usefixtures("cli_fetcher_with_pdf")
@@ -257,9 +291,9 @@ def test_main_rejects_missing_blob_settings_before_fetching(
     caplog: pytest.LogCaptureFixture,
 ):
     build_fetcher_mock = mocker.patch(
-        "fetch_everything_pipeline.build_fetcher", return_value=test_fetcher
+        "fetch_everything_pipeline.fetch.build_fetcher", return_value=test_fetcher
     )
-    fetch_mock = mocker.patch("fetch_everything_pipeline.fetch_fulltexts")
+    fetch_mock = mocker.patch("fetch_everything_pipeline.fetch.fetch_fulltexts")
 
     exit_code = main(
         ["--input", str(input_file), "--output", str(tmp_path / "out"), "--upload"]
@@ -287,7 +321,7 @@ def test_main_passes_settings_to_build_fetcher(
     tmp_path: Path,
 ):
     build_fetcher_mock = mocker.patch(
-        "fetch_everything_pipeline.build_fetcher", return_value=test_fetcher
+        "fetch_everything_pipeline.fetch.build_fetcher", return_value=test_fetcher
     )
 
     main(["--input", str(input_file), "--output", str(tmp_path / "out")])
@@ -306,9 +340,11 @@ def test_main_uses_default_chunk_size(
     input_file: Path,
     tmp_path: Path,
 ):
-    mocker.patch("fetch_everything_pipeline.build_fetcher", return_value=test_fetcher)
+    mocker.patch(
+        "fetch_everything_pipeline.fetch.build_fetcher", return_value=test_fetcher
+    )
     fetch_fulltexts_mock = mocker.patch(
-        "fetch_everything_pipeline.fetch_fulltexts", return_value=results
+        "fetch_everything_pipeline.fetch.fetch_fulltexts", return_value=results
     )
     output = tmp_path / "out"
 
@@ -342,9 +378,11 @@ def test_main_passes_chunk_size_option(
     tmp_path: Path,
     chunk_size: int,
 ):
-    mocker.patch("fetch_everything_pipeline.build_fetcher", return_value=test_fetcher)
+    mocker.patch(
+        "fetch_everything_pipeline.fetch.build_fetcher", return_value=test_fetcher
+    )
     fetch_fulltexts_mock = mocker.patch(
-        "fetch_everything_pipeline.fetch_fulltexts", return_value=results
+        "fetch_everything_pipeline.fetch.fetch_fulltexts", return_value=results
     )
     output = tmp_path / "out"
     expected_identifiers = read_identifiers(input_file)
@@ -375,7 +413,7 @@ def test_main_fails_on_missing_input_file(
 ):
     output = tmp_path / "out"
     build_fetcher_mock = mocker.patch(
-        "fetch_everything_pipeline.build_fetcher", return_value=test_fetcher
+        "fetch_everything_pipeline.fetch.build_fetcher", return_value=test_fetcher
     )
     exit_code = main(
         ["--input", str(tmp_path / "missing.tsv"), "--output", str(output)]
@@ -400,7 +438,7 @@ def test_main_fails_on_invalid_settings(
     monkeypatch: pytest.MonkeyPatch,
 ):
     build_fetcher_mock = mocker.patch(
-        "fetch_everything_pipeline.build_fetcher", return_value=test_fetcher
+        "fetch_everything_pipeline.fetch.build_fetcher", return_value=test_fetcher
     )
     monkeypatch.setenv("MAILTO", "not an email")
     output = tmp_path / "out"
@@ -425,7 +463,7 @@ def test_main_fails_when_key_vault_cannot_be_read(
     caplog: pytest.LogCaptureFixture,
 ):
     build_fetcher_mock = mocker.patch(
-        "fetch_everything_pipeline.build_fetcher", return_value=test_fetcher
+        "fetch_everything_pipeline.fetch.build_fetcher", return_value=test_fetcher
     )
     mocker.patch(
         "fetch_everything_pipeline.load_settings",
@@ -451,7 +489,9 @@ def test_main_fails_on_non_empty_output_dir(
     input_file: Path,
     tmp_path: Path,
 ):
-    mocker.patch("fetch_everything_pipeline.build_fetcher", return_value=test_fetcher)
+    mocker.patch(
+        "fetch_everything_pipeline.fetch.build_fetcher", return_value=test_fetcher
+    )
     output = tmp_path / "out"
     output.mkdir()
     (output / RESULTS_FILE_NAME).write_text("stale\n")
@@ -477,7 +517,9 @@ def test_main_succeeds_when_every_fetch_fails(
     input_file: Path,
     tmp_path: Path,
 ):
-    mocker.patch("fetch_everything_pipeline.build_fetcher", return_value=test_fetcher)
+    mocker.patch(
+        "fetch_everything_pipeline.fetch.build_fetcher", return_value=test_fetcher
+    )
     test_fetcher.get_many_fulltext_pdfs_cycling_apis.side_effect = mock_fetch(
         {}, fail_on=frozenset({"10.1000/a"})
     )
@@ -514,3 +556,43 @@ def test_log_summary_counts_every_status(
         f"error: {number_of_error}",
         f"upload_failed: {number_of_upload_failed}",
     ]
+
+
+def test_main_round_trip_with_abstract(
+    tmp_path: Path,
+    mocker: MockerFixture,
+    test_settings: PipelineSettings,
+):
+    test_dois = ["10.1000/a"]
+    input_file = tmp_path / "input"
+    input_file.write_text(
+        "\n".join(f"item-{i+1}\t{doi}" for i, doi in enumerate(test_dois))
+    )
+
+    output = tmp_path / "out"
+    test_abstract = 'A "quoted" abstract,\nwith a second line.'
+    test_input_args = [
+        "--input",
+        str(input_file),
+        "--output",
+        str(output),
+        "--abstract",
+    ]
+
+    mock_processor_set_up = mocker.patch(
+        "fetch_everything_pipeline.fetch.set_up_processor"
+    )
+    mock_processor_set_up.return_value.abstract_fetcher.get_many_abstracts_cycling_apis.return_value = [
+        {
+            "doi": test_dois[0],
+            "abstract": test_abstract,
+            "source": "PUBMED",
+        }
+    ]
+
+    assert main(test_input_args) == 0
+    [result] = read_results(output / RESULTS_FILE_NAME)
+    assert result.input_doi == test_dois[0]
+    assert result.status == Status.FETCHED
+    assert result.abstract == test_abstract
+    assert result.source == AbstractAPI.PUBMED

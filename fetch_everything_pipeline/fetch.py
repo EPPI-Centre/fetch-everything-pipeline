@@ -1,5 +1,6 @@
 """Fetch full texts for input DOIs using FER's batch fetcher."""
 
+import asyncio
 import copy
 from json import JSONDecodeError
 from pathlib import Path
@@ -7,6 +8,9 @@ from typing import TYPE_CHECKING
 from uuid import UUID
 
 import httpx2
+from far.local.config import set_up_processor
+from far.provider_data_models.generic import ExternalAPI as AbstractAPI
+from far.utils import normalise_doi
 from fer.config import ExternalAPI, external_api_priority
 from fer.fetch_fulltext import (
     FullTextBatchFetcher,
@@ -50,7 +54,7 @@ class FetchOutcome(BaseModel):
 
     Attributes:
         status: Outcome of the fetch.
-        source: External API that supplied the full text, when fetched.
+        source: External API that supplied the content, when fetched.
         path: Local path of the fetched file, when fetched.
         error: Error message, when the fetch failed.
 
@@ -185,6 +189,132 @@ async def fetch_fulltexts(
             )
 
     return sorted(results, key=lambda result: result.index)
+
+
+def abstract_fetch(
+    settings: PipelineSettings,
+    chunk_size: int,
+    identifiers: list[IdentifierDOIPair],
+) -> list[PipelineResult]:
+    """
+    Fetch abstracts using the configured providers.
+
+    Scopus is excluded if `settings.use_scopus` is False.
+    The function returns a list of `PipelineResult` objects,
+    one for each DOI, indicating whether the abstract was found
+    and fetched successfully.
+
+    The call to `set_up_processor` exits with status code 1 if no
+    providers remain, bypassing the regularly thrown exceptions checked for.
+    In normal circumstances, this can't happen as Crossref and PubMed are
+    always available.
+
+    A status of `NOT_FOUND` can also indicate that every provider failed.
+
+    Args:
+        settings (PipelineSettings): Pipeline settings.
+        chunk_size (int): Number of unique DOIs to pass to the fetcher at once.
+        identifiers (list[str]): List of input identifiers to fetch abstracts for.
+
+    Returns:
+        list[PipelineResult]: The results of the abstract fetch for each DOI.
+
+    """
+    if chunk_size < 1:
+        error_message = f"chunk_size must be at least 1, got {chunk_size}"
+        raise ValueError(error_message)
+    excluded_apis = None if settings.use_scopus else [AbstractAPI.SCOPUS]
+    processor = set_up_processor(settings, excluded_apis)
+
+    prepared_identifiers = prepare_identifiers(identifiers)
+
+    studies = prepared_identifiers.studies.studies
+    results: list[PipelineResult] = list(prepared_identifiers.invalid)
+    responses: list[dict] = []
+    failed_studies = set()
+
+    for start in range(0, len(studies), chunk_size):
+        chunk = studies[start : start + chunk_size]
+        try:
+            responses.extend(
+                processor.abstract_fetcher.get_many_abstracts_cycling_apis(
+                    [study.doi.identifier for study in chunk]
+                )
+            )
+        except (JSONDecodeError, UnicodeDecodeError) as decode_error:
+            error_message = (
+                f"Bad response for chunk starting at index {start}: "
+                f"{type(decode_error).__name__}: {decode_error}"
+            )
+            logger.error(error_message)
+            for study in chunk:
+                failed_studies.add(study.uid)
+                results.extend(
+                    PipelineResult(
+                        index=index,
+                        input_id=identifiers[index].item_id,
+                        input_doi=identifiers[index].doi,
+                        normalised_doi=study.doi.identifier,
+                        status=Status.ERROR,
+                        error=f"{type(decode_error).__name__}: {decode_error}",
+                    )
+                    for index in prepared_identifiers.input_indices[study.uid]
+                )
+
+    found = {
+        normalise_doi(response["doi"]): response
+        for response in responses
+        if response.get("abstract")
+    }
+
+    for study in studies:
+        if study.uid in failed_studies:
+            continue
+        response = found.get(normalise_doi(study.doi.identifier), {})
+        results.extend(
+            PipelineResult(
+                index=index,
+                input_id=identifiers[index].item_id,
+                input_doi=identifiers[index].doi,
+                normalised_doi=study.doi.identifier,
+                status=Status.FETCHED if response else Status.NOT_FOUND,
+                source=response.get("source", "").lower() or None,
+                abstract=response.get("abstract"),
+            )
+            for index in prepared_identifiers.input_indices[study.uid]
+        )
+    return sorted(results, key=lambda result: result.index)
+
+
+def full_text_fetch(
+    settings: PipelineSettings,
+    output_dir: Path,
+    identifiers: list[IdentifierDOIPair],
+    pdf_dir_name: str,
+    chunk_size: int,
+) -> list[PipelineResult]:
+    """
+    Fetch full texts for the given identifiers using the configured providers.
+
+    Args:
+        settings (PipelineSettings): Pipeline settings.
+        output_dir (Path): The directory to store fetched PDFs.
+        identifiers (list[IdentifierDOIPair]): List of input identifiers to fetch.
+        pdf_dir_name (str): Name of the subdirectory for PDFs.
+        chunk_size (int): Number of unique DOIs to fetch at once.
+
+    Returns:
+        list[PipelineResult]: The results of the full-text fetch for each DOI.
+
+    """
+    fetcher = build_fetcher(settings)
+    enabled_providers_string = ", ".join(
+        provider.name for provider in enabled_providers(fetcher)
+    )
+    logger.info(f"Enabled providers: {enabled_providers_string}")
+    return asyncio.run(
+        fetch_fulltexts(identifiers, output_dir / pdf_dir_name, fetcher, chunk_size)
+    )
 
 
 def prepare_output_dir(output_dir: Path) -> None:

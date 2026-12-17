@@ -103,7 +103,9 @@ def cli_fetcher_with_pdf(
     test_fetcher.get_many_fulltext_pdfs_cycling_apis.side_effect = mock_fetch(
         {"10.1000/a": "OPENALEX"}
     )
-    mocker.patch("fetch_everything_pipeline.build_fetcher", return_value=test_fetcher)
+    mocker.patch(
+        "fetch_everything_pipeline.fetch.build_fetcher", return_value=test_fetcher
+    )
 
 
 @pytest.fixture

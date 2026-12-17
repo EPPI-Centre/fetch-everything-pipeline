@@ -6,16 +6,16 @@ from collections import Counter
 from collections.abc import Sequence
 from pathlib import Path
 
-from fer.utils import VersionInfoNotFoundError
+from far.utils import VersionInfoNotFoundError as FARVersionInfoNotFoundError
+from fer.utils import VersionInfoNotFoundError as FERVersionInfoNotFoundError
 from loguru import logger
 from pydantic import ValidationError
 
 from fetch_everything_pipeline.fetch import (
     DEFAULT_CHUNK_SIZE,
     OutputDirectoryError,
-    build_fetcher,
-    enabled_providers,
-    fetch_fulltexts,
+    abstract_fetch,
+    full_text_fetch,
     prepare_output_dir,
 )
 from fetch_everything_pipeline.file_io import (
@@ -30,11 +30,14 @@ from fetch_everything_pipeline.models import (
     PipelineResult,
     Status,
 )
-from fetch_everything_pipeline.settings import SettingsLoadError, load_settings
+from fetch_everything_pipeline.settings import (
+    SettingsLoadError,
+    load_settings,
+)
 from fetch_everything_pipeline.upload import (
     ResultsManifestUploadError,
     UploadConfigurationError,
-    upload_results,
+    upload_pdf_results,
     upload_results_manifest,
     validate_upload_settings,
 )
@@ -48,7 +51,8 @@ MAIN_ERRORS: tuple[type[Exception], ...] = (
     PDFPathError,
     SettingsLoadError,
     ValidationError,
-    VersionInfoNotFoundError,
+    FARVersionInfoNotFoundError,
+    FERVersionInfoNotFoundError,
     OutputDirectoryError,
     ResultsProcessingError,
     UploadConfigurationError,
@@ -86,7 +90,7 @@ def parse_args(input_args: Sequence[str] | None) -> argparse.Namespace:
 
     """
     parser_description = (
-        "Fetch full-text PDFs for a tab-separated file "
+        "Fetch full-text PDFs or abstracts for a tab-separated file "
         "of item IDs and DOIs, one pair per row."
     )
     input_arg_description = (
@@ -96,6 +100,11 @@ def parse_args(input_args: Sequence[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         prog="fetch-pipeline",
         description=parser_description,
+    )
+    parser.add_argument(
+        "--abstract",
+        action="store_true",
+        help="Fetch abstracts instead of full texts.",
     )
     parser.add_argument(
         "--input",
@@ -108,7 +117,7 @@ def parse_args(input_args: Sequence[str] | None) -> argparse.Namespace:
         type=Path,
         required=True,
         help=(
-            f"Fresh output directory; PDFs go in {PDF_DIR_NAME}/ and results in "
+            f"Empty output directory. PDFs go in {PDF_DIR_NAME}/ and results in "
             f"{RESULTS_FILE_NAME}."
         ),
     )
@@ -131,8 +140,10 @@ def parse_args(input_args: Sequence[str] | None) -> argparse.Namespace:
 
 def main(input_args: Sequence[str] | None = None) -> int:
     """
-    Fetch full texts for a file of DOIs and write the results.
+    Fetch full texts or abstracts for a file of input identifiers.
 
+
+    Writes results out to file, preserving input item ID.
     Fetch failures for individual DOIs are recorded in the results, not
     reported through the exit code.
 
@@ -153,21 +164,20 @@ def main(input_args: Sequence[str] | None = None) -> int:
         if args.upload:
             validate_upload_settings(settings)
         identifiers = read_identifiers(args.input)
-        fetcher = build_fetcher(settings)
         prepare_output_dir(args.output)
-        enabled_providers_string = ", ".join(
-            provider.name for provider in enabled_providers(fetcher)
-        )
-        logger.info(f"Enabled providers: {enabled_providers_string}")
-        results = asyncio.run(
-            fetch_fulltexts(
-                identifiers, args.output / PDF_DIR_NAME, fetcher, args.chunk_size
-            )
-        )
-        if args.upload:
-            results = asyncio.run(upload_results(results, settings))
-        results = [relative_pdf_path(result, args.output) for result in results]
         results_path = args.output / RESULTS_FILE_NAME
+
+        if args.abstract:
+            logger.info("Abstract mode enabled. Fetching abstracts...")
+            results = abstract_fetch(settings, args.chunk_size, identifiers)
+        else:
+            logger.info("Fetching full texts...")
+            results = full_text_fetch(
+                settings, args.output, identifiers, PDF_DIR_NAME, args.chunk_size
+            )
+            if args.upload:
+                results = asyncio.run(upload_pdf_results(results, settings))
+            results = [relative_pdf_path(result, args.output) for result in results]
         write_results(results, results_path)
         if args.upload:
             asyncio.run(upload_results_manifest(results_path, settings))

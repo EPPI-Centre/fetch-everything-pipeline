@@ -1,12 +1,12 @@
 $schema: https://azuremlschemas.azureedge.net/latest/commandComponent.schema.json
 type: command
 name: eppi_fetch_everything
-display_name: Fetch full texts
+display_name: Fetch full texts or abstracts
 description: >-
-  Fetch full-text PDFs for a tab-separated file of item IDs and DOIs. Writes
+  Fetch content (full-text PDFs or abstracts) for a tab-separated file of item IDs and DOIs. Writes
   results.csv (one row per input row, keeping the item ID) and the PDFs under
   pdfs/ to the output folder.
-version: "8"
+version: "9"
 is_deterministic: false
 
 environment: azureml:eppi-fetch-everything-env@latest
@@ -15,6 +15,10 @@ inputs:
   dois:
     type: uri_file
     description: Tab-separated file with an item ID and DOI as columns, no header row.
+  abstract:
+    type: boolean
+    default: false
+    description: Fetch abstracts instead of PDFs.
   key_vault_url:
     type: string
     description: >-
@@ -41,7 +45,7 @@ inputs:
 outputs:
   results:
     type: uri_folder
-    description: results.csv and pdfs/. Set the output mode to upload in the pipeline.
+    description: results.csv and, in PDF mode, pdfs/. Set the output mode to upload in the pipeline.
 
 # Settings are passed as environment variables so they
 # show up as editable inputs in Azure ML.
@@ -49,8 +53,13 @@ outputs:
 # are single-quoted and paths double-quoted, each reaching the CLI as one
 # argument. A value containing ' would still break out of its quotes.
 command: >-
+  case '${{inputs.abstract}}' in
+    true|True|TRUE) set -- --abstract ;;
+    false|False|FALSE) set -- ;;
+    *) echo 'Invalid abstract input' >&2; exit 1 ;;
+  esac;
   env KEY_VAULT_URL='${{inputs.key_vault_url}}' MAILTO='${{inputs.mailto}}'
   USE_SCOPUS=${{inputs.use_scopus}}
   WAIT_TIME_OPENALEX=${{inputs.wait_time_openalex}}
   WAIT_TIME_CROSSREF=${{inputs.wait_time_crossref}}
-  fetch-pipeline --input "${{inputs.dois}}" --output "${{outputs.results}}"
+  fetch-pipeline --input "${{inputs.dois}}" --output "${{outputs.results}}" "$@"

@@ -15,6 +15,7 @@ dependencies = [
   "azure-core>=1.41.0",
   "azure-identity>=1.27.0",
   "destiny-sdk>=0.17.6",
+  "fetch-abstracts-robot",
   "fetch-everything-robot",
   "httpx2>=2.16.0",
   "loguru>=0.7.3",
@@ -100,3 +101,4 @@ module-root = ""
 
 [tool.uv.sources]
 fetch-everything-robot = {git = "https://github.com/destiny-evidence/fetch-everything-robot", rev = "bb1689350ddafd447e60ef48a7417f2fb134ef26"} # pragma: allowlist secret
+fetch-abstracts-robot = {git = "https://github.com/destiny-evidence/fetch-abstracts-robot", rev = "0e6c82b7446ef1736b10c05cb7f967fc9ee4b23e"} # pragma: allowlist secret

@@ -108,9 +108,14 @@ Download the output folder to check it, for example with `az ml job download`.
 
 The test passes when:
 
-- the job completes, and `results.csv` has one row per input line;
-- the known-retrievable DOIs have `status` `fetched`, from the providers you expect (`source`);
+- the job completes, and `results.csv` has one row per input line
+- the known-retrievable DOIs have `status` `fetched`, from the providers you expect (`source`)
 - each `fetched` row's `path` exists under `pdfs/` and is a PDF: `head -c 5 <file>` prints `%PDF-`.
+
+The endpoint fetches PDFs by default. To test abstract mode, add `abstract: true`
+under `inputs` in `azureml/invoke-test.yml`, choose another new output folder,
+and invoke the deployment again. Check `results.csv` for the expected abstracts, abstract mode does not fetch PDFs. Existing callers can omit `abstract` to keep
+the default PDF behavior.
 
 If the known-retrievable DOIs aren't fetched, check the `error` column in `results.csv` and `std_log.txt` (including any "fulltext providers failed" warnings) before deciding
 
