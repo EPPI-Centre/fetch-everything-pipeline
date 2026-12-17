@@ -89,6 +89,6 @@ Set `KEY_VAULT_URL` (e.g. `https://<vault>.vault.azure.net/`) to read settings f
 
 Authentication is handled through `DefaultAzureCredential`, which uses `az login` locally or the managed identity of the Azure ML compute.
 
-Environment variables and `.env` take precedence over the vault, so a key set there overrides the vault's secret. Azure ML compute instances require a managed identity with the **Key Vault Secrets User** role on the vault. If the vault can't be reached or read, keys are taken from the environment or `.env` instead, and can be omitted entirely if not available. The app then runs only against providers not requiring keys.
+Environment variables and `.env` take precedence over the key vault. If `KEY_VAULT_URL` is not set, the app skips providers whose required keys are missing. If the URL is set but can't be accessed, the job fails quickly. Azure ML compute instances require a managed identity with the **Key Vault Secrets User** role on the vault.
 
 Uploads require an Azure ML compute with a managed identity with the **Storage Blob Data Contributor** role. The manifest's run ID comes from `FETCH_PIPELINE_RUN_ID` if set, otherwise `AZUREML_RUN_ID` if available, and a random ID is used if neither is set.
