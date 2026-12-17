@@ -27,18 +27,18 @@ Per-DOI failures are recorded in the results. The command exits with status code
 
 `results.csv` has a header row, then one row per input row, in input order (duplicates and invalid or missing DOIs included; blank rows are not). Empty cells mean "no value".
 
-| Column           | Contents                                                                                                |
-| ---------------- | ------------------------------------------------------------------------------------------------------- |
-| `index`          | Position of the row among the input rows that were read, from 0.                                        |
-| `input_id`       | The item ID exactly as given (after trimming whitespace). Join on this to match results to your inputs. |
-| `input_doi`      | The DOI exactly as given (after trimming whitespace).                                                   |
-| `normalised_doi` | The DOI after removing prefixes and lower-casing; empty if invalid.                                     |
-| `status`         | `fetched`, `not_found`, `invalid_doi`, `error` or `upload_failed`.                                      |
-| `source`         | The provider that supplied the PDF, when fetched.                                                       |
-| `path`           | The PDF's location **relative to the folder containing `results.csv`**, e.g. `pdfs/<name>.pdf`.         |
-| `blob_name`      | The uploaded blob's name, with `--upload` only.                                                         |
-| `abstract`       | The fetched abstract text, when available. This column is omitted if no abstract was fetched.           |
-| `error`          | What went wrong, for `error` and `upload_failed`.                                                       |
+| Column           | Contents                                                                                                                         |
+| ---------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `index`          | Position of the row among the input rows that were read, from 0.                                                                 |
+| `input_id`       | The item ID exactly as given (after trimming whitespace). Join on this to match results to your inputs.                          |
+| `input_doi`      | The DOI exactly as given (after trimming whitespace).                                                                            |
+| `normalised_doi` | The DOI after removing prefixes and lower-casing; empty if invalid.                                                              |
+| `status`         | `fetched`, `not_found`, `invalid_doi`, `error` or `upload_failed`.                                                               |
+| `source`         | The provider that supplied the PDF, when fetched.                                                                                |
+| `path`           | The PDF's location **relative to the folder containing `results.csv`**, e.g. `pdfs/<name>.pdf`.                                  |
+| `blob_name`      | The uploaded blob's name, with `--upload` only.                                                                                  |
+| `abstract`       | The fetched abstract text, when available. Takes `null` for all values when the abstract flag is not provided to the input args. |
+| `error`          | What went wrong, for `error` and `upload_failed`.                                                                                |
 
 Inputs with the same DOI share one PDF, even when their item IDs differ, so several rows can have the same `path`. Item ID can be used to link input and output rows to the corresponding PDF.
 

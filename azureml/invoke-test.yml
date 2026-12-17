@@ -6,7 +6,10 @@ inputs:
   dois:
     type: uri_file
     path: azureml://datastores/eppi_fetch_everything_datastore/paths/test_inputs/test_identifiers.tsv
+  abstract:
+    type: boolean
+    default: false
 outputs:
   results:
     type: uri_folder
-    path: azureml://datastores/eppi_fetch_everything_datastore/paths/runs/endpoint-test-v9-1/
+    path: azureml://datastores/eppi_fetch_everything_datastore/paths/runs/endpoint-test-v9-1-abstract-fetch/
