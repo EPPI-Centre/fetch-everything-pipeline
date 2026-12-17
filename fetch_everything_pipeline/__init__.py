@@ -168,8 +168,10 @@ def main(input_args: Sequence[str] | None = None) -> int:
         results_path = args.output / RESULTS_FILE_NAME
 
         if args.abstract:
+            logger.info("Abstract mode enabled. Fetching abstracts...")
             results = abstract_fetch(settings, args.chunk_size, identifiers)
         else:
+            logger.info("Fetching full texts...")
             results = full_text_fetch(
                 settings, args.output, identifiers, PDF_DIR_NAME, args.chunk_size
             )
