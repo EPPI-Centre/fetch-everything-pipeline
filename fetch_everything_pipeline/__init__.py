@@ -117,7 +117,7 @@ def parse_args(input_args: Sequence[str] | None) -> argparse.Namespace:
         type=Path,
         required=True,
         help=(
-            f"Fresh output directory; PDFs go in {PDF_DIR_NAME}/ and results in "
+            f"Empty output directory. PDFs go in {PDF_DIR_NAME}/ and results in "
             f"{RESULTS_FILE_NAME}."
         ),
     )
