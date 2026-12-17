@@ -241,10 +241,12 @@ def abstract_fetch(
                     [study.doi.identifier for study in chunk]
                 )
             )
-        except JSONDecodeError as json_error:
-            logger.error(
-                f"Bad JSON response for chunk starting at index {start}: {json_error}"
+        except (JSONDecodeError, UnicodeDecodeError) as decode_error:
+            error_message = (
+                f"Bad response for chunk starting at index {start}: "
+                f"{type(decode_error).__name__}: {decode_error}"
             )
+            logger.error(error_message)
             for study in chunk:
                 failed_studies.add(study.uid)
                 results.extend(
@@ -254,7 +256,7 @@ def abstract_fetch(
                         input_doi=identifiers[index].doi,
                         normalised_doi=study.doi.identifier,
                         status=Status.ERROR,
-                        error=f"JSON decode error: {json_error}",
+                        error=f"{type(decode_error).__name__}: {decode_error}",
                     )
                     for index in prepared_identifiers.input_indices[study.uid]
                 )

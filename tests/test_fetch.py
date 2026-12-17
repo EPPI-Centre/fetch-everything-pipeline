@@ -583,10 +583,27 @@ def test_abstract_fetch_partial_success(
     ), "Expect at least one failed abstract to pick up a NOT_FOUND status."
 
 
+@pytest.mark.parametrize(
+    ("error_type", "error_text"),
+    [
+        pytest.param(
+            JSONDecodeError("Mock JSON decode error", "", 0),
+            "Mock JSON decode error",
+            id="json-decode-error",
+        ),
+        pytest.param(
+            UnicodeDecodeError("utf-8", b"\xff", 0, 1, "Mock Unicode decode error"),
+            "Mock Unicode decode error",
+            id="unicode-decode-error",
+        ),
+    ],
+)
 def test_abstract_fetch_json_decode_error(
     tmp_path: Path,
     mocker: MockerFixture,
     test_settings: PipelineSettings,
+    error_type: Exception,
+    error_text: str,
 ):
     input_file = tmp_path / "input"
     input_file.write_text("item-1\t10.1000/a\nitem-2\t10.1000/b")
@@ -597,7 +614,7 @@ def test_abstract_fetch_json_decode_error(
         "fetch_everything_pipeline.fetch.set_up_processor"
     ).return_value
     mock_abstract_fetch = processor.abstract_fetcher.get_many_abstracts_cycling_apis
-    mock_abstract_fetch.side_effect = JSONDecodeError("Mock JSON decode error", "", 0)
+    mock_abstract_fetch.side_effect = error_type
 
     results = abstract_fetch(test_settings, DEFAULT_CHUNK_SIZE, test_identifiers)
 
@@ -605,7 +622,7 @@ def test_abstract_fetch_json_decode_error(
 
     assert (
         results[0].status == Status.ERROR
-    ), "Expect a JSON decode error to pick up an ERROR status."
+    ), f"Expect an error ({error_text}) to pick up an ERROR status."
 
 
 def test_abstract_fetch_mixed_valid_invalid_dois(
@@ -643,10 +660,24 @@ def test_abstract_fetch_mixed_valid_invalid_dois(
     ), "Expect an invalid DOI to pick up an INVALID_DOI status."
 
 
+@pytest.mark.parametrize(
+    ("error_type"),
+    [
+        pytest.param(
+            JSONDecodeError("Mock JSON decode error", "", 0),
+            id="json-decode-error",
+        ),
+        pytest.param(
+            UnicodeDecodeError("utf-8", b"\xff", 0, 1, "Mock Unicode decode error"),
+            id="unicode-decode-error",
+        ),
+    ],
+)
 def test_abstract_fetch_multiple_chunks_with_failures(
     tmp_path: Path,
     mocker: MockerFixture,
     test_settings: PipelineSettings,
+    error_type: Exception,
 ):
     input_file = tmp_path / "input"
     input_file.write_text(
@@ -677,7 +708,7 @@ def test_abstract_fetch_multiple_chunks_with_failures(
                 "source": "CROSSREF",
             },
         ],
-        JSONDecodeError("Mock JSON decode error", "", 0),
+        error_type,
         [
             {
                 "doi": test_dois[4],
@@ -891,10 +922,28 @@ def test_abstract_fetch_maps_duplicate_and_normalised_responses(
     ]
 
 
+@pytest.mark.parametrize(
+    ("error_type", "error_text"),
+    [
+        pytest.param(
+            JSONDecodeError("Mock JSON decode error", "", 0),
+            "Mock JSON decode error",
+            id="json-decode-error",
+        ),
+        pytest.param(
+            UnicodeDecodeError("utf-8", b"\xff", 0, 1, "Mock Unicode decode error"),
+            "Mock Unicode decode error",
+            id="unicode-decode-error",
+        ),
+    ],
+)
 def test_abstract_fetch_marks_duplicates_on_chunk_failure(
     tmp_path: Path,
     mocker: MockerFixture,
     test_settings: PipelineSettings,
+    error_type: Exception,
+    error_text: str,
+    caplog: pytest.LogCaptureFixture,
 ):
     doi_with_url = "https://doi.org/10.1000/A"
     doi_without_url = "10.1000/a"
@@ -909,7 +958,7 @@ def test_abstract_fetch_marks_duplicates_on_chunk_failure(
         "fetch_everything_pipeline.fetch.set_up_processor"
     ).return_value
     mock_fetch = processor.abstract_fetcher.get_many_abstracts_cycling_apis
-    mock_fetch.side_effect = JSONDecodeError("Chunk failure", "", 0)
+    mock_fetch.side_effect = error_type
 
     results = abstract_fetch(test_settings, DEFAULT_CHUNK_SIZE, test_identifiers)
 
@@ -923,6 +972,8 @@ def test_abstract_fetch_marks_duplicates_on_chunk_failure(
         identifier.doi for identifier in test_identifiers
     ]
     assert [result.status for result in results] == [Status.ERROR, Status.ERROR]
-    assert all(
-        result.error and "JSON decode error" in result.error for result in results
+    assert all(result.error and error_text in result.error for result in results)
+    assert (
+        f"Bad response for chunk starting at index 0: {type(error_type).__name__}: {error_type}"
+        in caplog.text
     )
