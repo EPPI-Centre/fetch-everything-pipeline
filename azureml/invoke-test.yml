@@ -12,4 +12,4 @@ inputs:
 outputs:
   results:
     type: uri_folder
-    path: azureml://datastores/eppi_fetch_everything_datastore/paths/runs/endpoint-test-v9-1-abstract-fetch/
+    path: azureml://datastores/eppi_fetch_everything_datastore/paths/runs/endpoint-test-v10-1/

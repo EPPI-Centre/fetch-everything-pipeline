@@ -1,10 +1,10 @@
 $schema: https://azuremlschemas.azureedge.net/latest/pipelineComponentBatchDeployment.schema.json
 # One deployment per released version of the pipeline component
-name: fetch-everything-v9
+name: fetch-everything-v10
 endpoint_name: fetch-everything-pipeline
-description: Runs version 9 of the eppi_fetch_everything_pipeline pipeline component.
+description: Runs version 10 of the eppi_fetch_everything_pipeline pipeline component.
 type: pipeline
-component: azureml:eppi_fetch_everything_pipeline:9
+component: azureml:eppi_fetch_everything_pipeline:10
 settings:
   default_compute: azureml:eppi-fetch-everything-cpu
   default_datastore: azureml:eppi_fetch_everything_datastore

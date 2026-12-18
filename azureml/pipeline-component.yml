@@ -6,7 +6,7 @@ description: >-
   Fetch full-text PDFs or abstracts for a tab-separated file of item IDs and DOIs. Deployed
   behind the batch endpoint. Each call supplies the input file (dois) and a new
   output folder (results).
-version: "9"
+version: "10"
 inputs:
   dois:
     type: uri_file
