@@ -100,5 +100,5 @@ exclude-newer = "P5D"
 module-root = ""
 
 [tool.uv.sources]
-fetch-everything-robot = {git = "https://github.com/destiny-evidence/fetch-everything-robot", rev = "b88bed5884bb30d99a3b45f2ad6e18d6d2b749ef"} # pragma: allowlist secret
+fetch-everything-robot = {git = "https://github.com/destiny-evidence/fetch-everything-robot", rev = "bb1689350ddafd447e60ef48a7417f2fb134ef26"} # pragma: allowlist secret
 fetch-abstracts-robot = {git = "https://github.com/destiny-evidence/fetch-abstracts-robot", rev = "0e6c82b7446ef1736b10c05cb7f967fc9ee4b23e"} # pragma: allowlist secret
